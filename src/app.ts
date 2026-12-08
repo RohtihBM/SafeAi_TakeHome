@@ -1,4 +1,5 @@
 import express from 'express';
+import { fileURLToPath } from 'node:url';
 import { deterioration } from './deterioration.js';
 import { cleanUsage, services } from './cleanUsage.js';
 
@@ -36,5 +37,6 @@ export function createApp(input: readonly unknown[]) {
     issues: result.issues,
     unresolvedRecords: result.unresolvedRecords,
   }));
+  app.use(express.static(fileURLToPath(new URL('../public/', import.meta.url))));
   return app;
 }

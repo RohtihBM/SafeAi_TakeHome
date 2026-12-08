@@ -1,10 +1,10 @@
 # Service usage dashboard
 
-Data preparation and the Express API are implemented. The page is pending.
+A local operations dashboard with a service filter, deterioration callouts, three decision metrics, and an explicit data-issues panel.
 
 ## Run and verify
 
-Use Node.js 22 or later. Run `npm install && npm start` to start the API on port 3000. Set `PORT` to an integer from 1 through 65535 to override it. Run `npm test` for tests and `npm run typecheck` for TypeScript checking.
+Use Node.js 22 or later. Run `npm install && npm start` then open http://localhost:3000. The API and page share port 3000. Set `PORT` to an integer from 1 through 65535 to override it. Run `npm test` for tests and `npm run typecheck` for TypeScript checking.
 
 - `GET /api/services` returns the eight known service names.
 - `GET /api/usage` returns `{ meta: { count, from, to }, records }`. Metadata describes the filtered records, with null dates when empty. Optional `?service=search` filters them. Unknown or repeated service parameters return HTTP 400.
@@ -24,13 +24,11 @@ The original dataset is preserved in `data/service-usage.json`. Row references u
 - Each source row earlier than the latest preceding valid date gets an out-of-order issue. In the supplied dataset this identifies row 204.
 - Unknown service names are retained as unresolved records. A probable-service hint appears only when exactly one known service is missing on that date. Names are never automatically lowercased or reassigned.
 
-## Remaining implementation
+## Page and scope
 
-1. Add the service filter, error rate, latest daily p95, recorded cost, and visible data issues.
-2. Display the implemented deterioration comparison as an alert-first callout.
-3. Smoke-test the full page. The deterioration tests include a check that search is flagged.
+The page opens with deterioration alerts. Error rate and recorded cost cover the full dataset period. The latency card shows the slowest available latest-day p95 across services, or the selected service's latest-day p95. It never combines service percentiles. The overview shows per-service values and missing dates. Select a service to see every calendar date, including missing records and latency.
 
-Drop optional date-range filtering and search first if time runs short. Keep deterioration detection.
+The original source and all issues remain accessible. Service filtering does not hide the issues panel. Negative costs appear beside the cost total and service cost, and unresolved records stay excluded. There is no date range filter or text search.
 
 One future improvement would be upstream service identifiers and measurement validation, so unresolved names can be reconciled at their source.
 

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Service operations</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div><p class="eyebrow">Operations / Daily review</p><h1>Service operations</h1><p id="period">Loading usage data…</p></div>
+      <div class="filter"><label for="service">Service</label><select id="service" disabled><option value="">All services</option></select></div>
+    </header>
+    <p id="error" role="alert" hidden></p>
+    <div id="dashboard" hidden>
+      <section class="attention" aria-labelledby="attention-title">
+        <h2 id="attention-title">Needs attention</h2>
+        <p id="windows"></p>
+        <div id="alerts" aria-live="polite"></div>
+        <details class="rules"><summary>How comparisons work</summary><p>Error rate rises at least 50% and 0.2 percentage points, or mean daily p95 rises at least 50% and 100 ms. Each comparison needs seven observed days in both windows. Latency also needs seven measurements per window. These are initial thresholds, pending service SLOs.</p></details>
+      </section>
+      <section class="metrics" aria-label="Selected service metrics">
+        <article><h2>Error rate</h2><strong id="rate"></strong><p id="failures"></p><p class="purpose">Use the comparison above to prioritize escalation.</p></article>
+        <article><h2 id="latency-label">Slowest latest-day p95</h2><strong id="latency"></strong><p id="latency-note"></p><p class="purpose">Investigate slow responses in the service below.</p></article>
+        <article><h2>Recorded cost</h2><strong id="cost"></strong><p id="unit-cost"></p><p id="cost-warning" class="warning"></p></article>
+      </section>
+      <section aria-labelledby="overview-title">
+        <div class="section-heading"><h2 id="overview-title">Service overview</h2><p>Totals cover the full recorded period.</p></div>
+        <div class="table-wrap"><table><thead><tr><th scope="col">Service</th><th scope="col">Error rate</th><th scope="col">Latest-day p95</th><th scope="col">Recorded cost</th><th scope="col">Coverage</th></tr></thead><tbody id="services"></tbody></table></div>
+      </section>
+      <section id="daily-section" hidden aria-labelledby="daily-title">
+        <div class="section-heading"><h2 id="daily-title">Daily records</h2><p>Missing days and latency remain visible.</p></div>
+        <div class="table-wrap daily"><table><thead><tr><th scope="col">Date</th><th scope="col">Requests</th><th scope="col">Errors</th><th scope="col">Daily p95</th><th scope="col">Cost</th></tr></thead><tbody id="daily"></tbody></table></div>
+      </section>
+      <section aria-labelledby="issues-title">
+        <div class="section-heading"><h2 id="issues-title">Data issues</h2><p id="issue-count"></p></div>
+        <p>Source row numbers refer to the original JSON. Issues stay visible across service filters. Unresolved records are excluded from all calculations.</p>
+        <div class="table-wrap"><table><thead><tr><th scope="col">Row</th><th scope="col">Date / service</th><th scope="col">Issue</th><th scope="col">Handling</th></tr></thead><tbody id="issues"></tbody></table></div>
+      </section>
+    </div>
+    <footer>Daily aggregates · USD · Latest available dataset date, independent of today's date</footer>
+  </main>
+</body>
+</html>
