@@ -1,65 +1,69 @@
 # Service usage dashboard
 
-A local operations dashboard with a service filter, deterioration callouts, three decision metrics, and an explicit data-issues panel.
+A morning health page for an ops lead looking after eight services. It shows what got worse this week, how bad it is, and what was wrong with the data.
 
-## Run and verify
+## Run it
 
-**Node 22.12+ is required.** Run `npm install && npm start` then open http://localhost:3000. The API and page share port 3000. Startup builds the React frontend with Vite before starting Express. `npm run build` rebuilds the frontend independently. Set `PORT` to an integer from 1 through 65535 to override it. Run `npm test` for tests and `npm run typecheck` for TypeScript checking.
+Needs Node 22.12+.
 
-- `GET /api/services` returns the eight known service names.
-- `GET /api/usage` returns `{ meta: { count, from, to }, records }`. Metadata describes the filtered records, with null dates when empty. Optional `?service=search` filters them. Unknown or repeated service parameters return HTTP 400.
-- `GET /api/issues` returns all issues and unresolved records. The API returns all issues and exclusion sizes. The page scopes them to the selected service plus unresolved identities, with a show-all link.
+```
+npm install && npm start
+```
 
-## Data handling
+Open http://localhost:3000. `npm start` builds the React frontend and starts the Express API on the same port. Run the tests with `npm test`.
 
-The original dataset is preserved in `data/service-usage.json`. Row references use 1-based positions in its JSON array. `src/cleanUsage.ts` returns sorted records, unresolved records, and explicit issues for the API and page.
+## What's on the page
 
-- Row 91 duplicates row 90 exactly and is excluded, removing 92,895 duplicate requests, 280 errors, and $92.04.
-- Row 152 has the name `Payments-API`. Its identity remains unresolved. It is probably `web-gateway`, given its measurements and the missing gateway record on October 19. It is excluded from calculations and retained separately with its original values. The page must show this issue and leave the gateway date as a gap.
-- Row 67 has search cost of -$130.28. The signed amount is retained. The page must flag this next to the search cost total and in the issues panel.
-- Rows 38 and 114 have missing latency. Their other measurements are retained. Latency must appear unavailable, with chart gaps rather than zeroes.
-- Rows with invalid calendar dates or nonfinite measurements, fractional, unsafe, or negative request/error counts, errors exceeding requests, or negative latency are excluded with an invalid issue. Missing latency and signed negative cost are allowed.
-- For conflicting rows sharing date and service, the first valid row wins and later rows are excluded with a conflict issue. This assumes one daily record per service across the dataset.
-- Records are sorted by date and service. Source row numbers remain attached so the out-of-order records around rows 201–204 are traceable.
-- Each source row earlier than the latest preceding valid date gets an out-of-order issue. In the supplied dataset this identifies row 204.
-- Unknown service names are retained as unresolved records. A probable-service hint appears only when exactly one known service is missing on that date. Names are never automatically lowercased or reassigned.
+- **Alert at the top.** It names any service that got worse this week compared with last week. On this data that's only search: errors went from 0.84% to 2.70% (3.2x) and average daily p95 from 331 ms to 1,059 ms (3.2x).
+- **Three numbers** for the last 7 days, each with its change from the week before:
+  - **Error rate** (errors ÷ requests) tells you whether to escalate to a service owner.
+  - **p95 latency** tells you whether to look into slowness.
+  - **Cost** tells you whether to look into spend.
+- **Service filter and list**, sorted worst first. Clicking a service filters the page.
+- **Charts.** Error, latency and cost changes across services, plus 30-day trends for a single service. Missing days are drawn as labelled gaps, never as zero.
+- **Demo actions** (escalate, ticket, snooze, mark reviewed) and a "Copy daily summary" button. The actions are demo only: they don't call anything outside the page.
 
-## Page and scope
+## The data and what I did
 
-The page opens with deterioration alerts and multipliers. Cards and the worst-first service list use the latest seven dataset days and compare with the preceding seven. All-service error rate is request-weighted across services. The latency card follows the service with the highest current mean daily p95 and compares that same service in both windows. It never combines service percentiles. Cost sums signed daily amounts. Incomplete windows show available values with unavailable comparisons.
+| Issue | What it would break | What I did |
+|---|---|---|
+| Row 91 duplicates row 90 (payments-api, Oct 12) | Adds 92,895 requests and $92.04 that didn't happen | Dropped it and listed it in data notes |
+| Row 152 is named `Payments-API` (Oct 19) | Oct 19 already has payments-api and is missing web-gateway, so lowercasing would put about 588k requests in the wrong service | Left it out of calculations and marked it "unresolved, probably web-gateway". Web-gateway shows a gap that day |
+| Row 67 has search cost of -$130.28 | Could be a credit or an error. I can't tell which | Kept the value as it is and showed a warning next to search's cost |
+| Rows 38 and 114 have no p95 | Treating null as 0 would make those days look fast | Kept the rest of each row. Latency shows as missing |
+| Row 204 (Oct 25) comes after Oct 26 rows | "Last 7 rows" would pick the wrong days | Sorted by date and kept the original row numbers |
+| Web-gateway has 6 days in the previous week | Weekly totals would make it look about 23% pricier when it's about 5% per day | Cost compares per-day averages. Error and latency comparisons need 7 full days, so web-gateway shows "no comparison" rather than "healthy" |
 
-Cards include 14-day sparklines. Recharts shows weekly change bars and daily trends for Error, Latency, and Cost. Violet highlights the active service and services needing attention. The last seven days are shaded. Grey “No data” bands include date-and-reason tooltips. Dashed bridges show unmeasured trends, with no replacement zeros. Date ticks fall every five days plus the final date. Axes show percentage, millisecond, or dollar units.
+## "Getting worse" rule
 
-The service list stays available for navigation while the filter controls cards, alerts, charts, and issues. Clicking a row or bar filters the page. The command palette supports ⌘K or Ctrl+K, search, arrows, Enter, and Escape. Charts and controls have keyboard alternatives through service rows and the palette. Themes use locally hosted Geist fonts and persist in local storage.
+The rule compares the last 7 days (Oct 24–30) with the 7 days before (Oct 17–23). A service is flagged if either of these holds:
+- its error rate rises 50% or more **and** by at least 0.2 percentage points
+- its average daily p95 rises 50% or more **and** by at least 100 ms
 
-Issue counts and exclusion sizes remain in the bottom data-notes card. Filtering keeps the selected service’s issues plus unknown service identities. A show-all control reveals other issues. Negative costs stay signed and carry a warning next to the cost card. Unknown rows stay excluded.
+The absolute minimums stop tiny services from being flagged over small changes. A true weekly p95 can't be rebuilt from daily p95 values, so I use the average of the daily values.
 
-For partial weeks, cost comparisons use averages per recorded day for both windows. For all services, those per-service averages are summed. Weekly totals remain recorded sums. Error and response-time comparisons require complete windows. There is no date range filter.
+## Tests
 
-One future improvement would be upstream service identifiers and measurement validation, so unresolved names can be reconciled at their source.
+`npm test` runs 15 tests. They cover:
+- the cleaning rules: duplicates, conflicts, invalid rows, out-of-order rows, unresolved names, signed cost
+- the deterioration rule: search is flagged, auth-api isn't, web-gateway has no comparison, and zero baselines and gaps are handled
+- the API: the filter, the 400 response on a bad service, and the issues endpoint
+- port validation
 
-## Deterioration rules
+The React UI was checked by hand: in the browser at 1440, 768 and 390 px in both themes, and against my own calculation of the numbers from the raw JSON.
 
-`GET /api/summary` returns deterioration comparisons and accepts the same service filter. Windows are anchored to the latest valid dataset date, including when filtering a service. They contain seven calendar days each.
+## How I used Codex
 
-Error rates use total errors divided by total requests. Flag an increase of at least 50% relative and 0.2 percentage points absolute. Latency uses the arithmetic mean of daily p95 values, flagged at increases of at least 50% and 100 ms. This is a summary of daily percentiles. A request-level seven-day p95 cannot be reconstructed.
+I asked Codex to profile the data and propose a plan before writing code, then built it in small steps with a reviewer agent checking each one. Places where I changed its direction:
+- It wanted to cut the "getting worse" alert first if time ran short. I kept it, because it's the main thing an ops lead needs.
+- Its cleaning code put a "probably web-gateway" hint on any unknown service. I had it work the hint out from which service is missing that day.
+- Its first metric cards used 30-day averages, which made search look fine (1.14%). I switched them to this week against last week.
+- Its first charts drew all 8 services on one chart and were unreadable. I replaced them with one bar chart of changes and single-service trend charts.
 
-Both windows require seven observed dates for error comparisons, and seven latency observations for latency comparisons. Missing coverage makes the comparison unavailable. Zero requests makes the error rate unavailable. A zero baseline can trigger on the absolute threshold. Thresholds are initial operational assumptions and should eventually reflect service SLOs.
+## Where I stopped
 
-## Daily review
+I didn't build the date range filter or search. I went over the hour on purpose to polish the UI, since I'm applying for a frontend role. React component tests are also missing.
 
-The opening panel names services that need attention, explains how much worse they are, and suggests asking the owner to investigate. Failure changes compare the share of requests failing, so changing traffic does not become a false claim about failed-request counts. A green healthy state requires complete weekly comparisons. Missing data remains distinct.
+## What I'd change
 
-Escalation, ticket creation, snoozing, and page review are clearly labeled demos. They only update this page's memory and a toast, with no requests to external systems. Tags survive service-filter changes and reset on reload. Snoozing adds a demo tag and keeps the underlying problem visible.
-
-Copy daily summary copies a global report regardless of the service filter. It includes the dataset date, affected services, healthy and missing-data counts, a next step, and data notes. If clipboard access fails, the report appears as selectable text. Toasts are announced to screen readers, controls show keyboard focus, and service rows, metric controls, and command results are keyboard accessible.
-
-## Change comparison
-
-The chart metric defaults to Error and retains its choice across service filters. Native buttons support Tab, arrows, Home, End, and Enter. Bars and service rows sort from largest relative increase to largest decrease. Missing comparisons have no bar. Zero-to-positive baselines have no invented percentage. Nonpositive cost baselines show dollar changes.
-
-## Frontend validation
-
-React, Vite, TypeScript, Tailwind, shadcn-style primitives, cmdk, and Recharts live in `frontend/`. `public/index.html` is generated by Vite. Generated assets are ignored and recreated by `npm start`. The Express API, data cleaner, and dataset are preserved.
-
-The unused legacy client and its DOM-fixture tests have been removed. `npm test` covers the API, cleaning, deterioration detection, and port validation. The React UI is checked through TypeScript, a production build, browser interactions, and six responsive/theme combinations. React component tests are a remaining coverage gap.
+The thresholds are fixed values. With more time I'd base them on each service's own history, so a noisy service like reports doesn't raise false alerts and a stable one like web-gateway gets flagged earlier.
