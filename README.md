@@ -41,3 +41,11 @@ One future improvement would be upstream service identifiers and measurement val
 Error rates use total errors divided by total requests. Flag an increase of at least 50% relative and 0.2 percentage points absolute. Latency uses the arithmetic mean of daily p95 values, flagged at increases of at least 50% and 100 ms. This is a summary of daily percentiles. A request-level seven-day p95 cannot be reconstructed.
 
 Both windows require seven observed dates for error comparisons, and seven latency observations for latency comparisons. Missing coverage makes the comparison unavailable. Zero requests makes the error rate unavailable. A zero baseline can trigger on the absolute threshold. Thresholds are initial operational assumptions and should eventually reflect service SLOs.
+
+## Daily review
+
+The opening panel names services that need attention, explains how much worse they are, and suggests asking the owner to investigate. Failure changes compare the share of requests failing, so changing traffic does not become a false claim about failed-request counts. A green healthy state requires complete weekly comparisons. Missing data remains distinct.
+
+Escalation, ticket creation, snoozing, and page review are clearly labeled demos. They only update this page's memory and a toast, with no requests to external systems. Tags survive service-filter changes and reset on reload. Snoozing adds a demo tag and keeps the underlying problem visible.
+
+Copy daily summary copies a global report regardless of the service filter. It includes the dataset date, affected services, healthy and missing-data counts, a next step, and data notes. If clipboard access fails, the report appears as selectable text. Toasts are announced to screen readers, controls show keyboard focus, and table containers can be focused and scrolled with the keyboard.

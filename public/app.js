@@ -9,14 +9,43 @@ function dateRange(from, to) {
   const formatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   return formatter.formatRange(new Date(from), new Date(to));
 }
-function change(previous, current, format, comparable = true) {
-  if (!comparable || previous === null || current === null) return 'Comparison unavailable';
-  if (format === money && (previous <= 0 || current < 0)) {
+function relativeChange(previous, current, kind) {
+  if (previous === null || current === null) return 'Not enough data to compare';
+  if (previous === current) return 'Unchanged from last week';
+  if (kind === 'cost' && (previous <= 0 || current < 0)) {
     const delta = current - previous;
-    return money(previous) + ' → ' + money(current) + ' (' + (delta >= 0 ? '+' : '') + money(delta) + ' change)';
+    return (delta >= 0 ? '+' : '') + money(delta) + ' in cost since last week';
   }
-  const multiplier = previous === 0 ? (current === 0 ? '1.0x' : 'from zero') : (current / previous).toFixed(1) + 'x';
-  return format(previous) + ' → ' + format(current) + ' (' + multiplier + ')';
+  if (previous <= 0) return 'Up from zero last week';
+  const ratio = current / previous;
+  if (ratio > 1) {
+    if (ratio < 1.05) {
+      const amount = (ratio - 1) * 100;
+      return (amount < 0.1 ? 'Less than 0.1%' : amount.toFixed(1) + '%') +
+        (kind === 'speed' ? ' slower' : kind === 'cost' ? ' higher cost' : kind === 'errors' ? ' higher chance of a request failing' : ' more requests') + ' than last week';
+    }
+    return ratio.toFixed(1) + 'x ' + ({ errors: 'as likely to fail as last week', speed: 'slower than last week', cost: 'the cost of last week', requests: 'the requests of last week' }[kind]);
+  }
+  return Math.max(0.1, (1 - ratio) * 100).toFixed(1) + '% ' + ({ errors: 'lower chance of a request failing', speed: 'faster', cost: 'lower cost', requests: 'fewer requests' }[kind]) + ' than last week';
+}
+function change(previous, current, format, comparable = true) {
+  if (!comparable || previous === null || current === null) return 'Not enough data to compare';
+  const kind = format === money ? 'cost' : format === percent ? 'errors' : format === ms ? 'speed' : 'requests';
+  return relativeChange(previous, current, kind) + ' · ' + format(previous) + ' last week';
+}
+let toastTimer;
+function toast(message) {
+  clearTimeout(toastTimer);
+  text('toast', message);
+  element('toast').hidden = false;
+  toastTimer = setTimeout(() => { element('toast').hidden = true; }, 8000);
+}
+function button(label, handler) {
+  const node = document.createElement('button');
+  node.setAttribute('type', 'button');
+  node.textContent = label;
+  node.addEventListener('click', handler);
+  return node;
 }
 function tableRow(parent, values) {
   const row = document.createElement('tr');
@@ -62,7 +91,7 @@ function chart(id, calendar, series, format, shadedFrom, compact = false) {
   const min = Math.min(...values, 0) * 1.12;
   const x = i => left + (calendar.length > 1 ? i / (calendar.length - 1) : 0) * plotWidth;
   const y = v => top + plotHeight * (1 - (v - min) / (max - min));
-  const svg = svgNode('svg', { viewBox: '0 0 ' + width + ' ' + height, role: 'img', 'aria-label': host.getAttribute('aria-label') || (compact ? 'Daily trend over the comparison period' : 'Daily service trends. Missing data leaves gaps.') });
+  const svg = svgNode('svg', { viewBox: '0 0 ' + width + ' ' + height, role: 'img', 'aria-label': host.getAttribute('aria-label') || (compact ? 'Daily values over this week and last week' : 'Daily service trends. Missing data leaves gaps.') });
   const start = calendar.findIndex(d => d >= shadedFrom);
   if (start >= 0) svg.append(svgNode('rect', { x: x(start), y: top, width: width - right - x(start), height: plotHeight, fill: '#f1f3f5' }));
   if (!compact) {
@@ -111,14 +140,29 @@ async function start() {
   const inWindow = (rows, window) => window ? rows.filter(r => r.date >= window.from && r.date <= window.to) : [];
   const complete = (rows, names) => names.length > 0 && names.every(name => new Set(rows.filter(r => r.service === name).map(r => r.date)).size === 7);
   text('period', calendar.length ? dateRange(usage.meta.from, usage.meta.to) + ' · Data as of ' + shortDate(usage.meta.to) : 'No valid usage data available');
+  const demoStates = new Map();
+  let reviewed = false;
+  let lastSummary = '';
+  const issueLabels = { duplicate: 'Repeated row', conflict: 'Values disagree', invalid: 'Invalid measurement', 'unresolved-service': 'Unknown service', 'negative-cost': 'Possible credit', 'missing-latency': 'Response time missing', 'out-of-order': 'Dates out of order' };
+  const issueExplanation = issue => {
+    switch (issue.code) {
+      case 'duplicate': return issue.message.replace('Exact duplicate of row', 'Repeated copy of row').replace('; excluded from calculations.', '; counted only once.');
+      case 'conflict': return issue.message.replace('Conflicts with row', 'Disagrees with row').replace('for the same date and service; later row excluded.', 'for this service and date. We kept the earlier row.');
+      case 'unresolved-service': return 'Left out of totals because the service is unknown.' + (issue.message.includes(' Probably ') ? issue.message.slice(issue.message.indexOf(' Probably ')).replace('the only known service missing on this date', 'the only service with no record that day') : '');
+      case 'negative-cost': return 'Kept the negative amount. It may be a credit or a mistake.';
+      case 'missing-latency': return 'Response time is unavailable. Other valid measurements are kept.';
+      case 'out-of-order': return 'Put the records in date order.';
+      default: return issue.message.replace('Excluded from calculations.', 'Left out of totals.').replace('nonnegative safe integer', 'whole number from zero to 9,007,199,254,740,991').replace('finite', 'valid');
+    }
+  };
   let showAllIssues = false;
   const globalIssue = issue => !services.includes(issue.service) || issue.code === 'unresolved-service';
   function renderIssues(selected) {
     const visible = issueData.issues.filter(i => !selected || showAllIssues || globalIssue(i) || i.service === selected);
-    text('issue-count', visible.length + ' of ' + issueData.issues.length + ' reported issues');
+    text('issue-count', visible.length + ' of ' + issueData.issues.length + ' data notes');
     element('issues').replaceChildren();
-    for (const issue of visible) tableRow(element('issues'), [issue.sourceRow, (issue.date ? shortDate(issue.date) : 'Invalid date') + ' / ' + issue.service, issue.code, issue.message]);
-    if (!visible.length) tableRow(element('issues'), ['—', '—', '—', 'No data issues for this selection.']);
+    for (const issue of visible) tableRow(element('issues'), [issue.sourceRow, (issue.date ? shortDate(issue.date) : 'Invalid date') + ' / ' + issue.service, issueLabels[issue.code] || 'Data problem', issueExplanation(issue)]);
+    if (!visible.length) tableRow(element('issues'), ['—', '—', '—', 'No data notes for this service.']);
     const hidden = issueData.issues.length - visible.length;
     element('show-all-issues').hidden = hidden === 0;
     text('show-all-issues', hidden + ' more in other services, show all');
@@ -126,9 +170,9 @@ async function start() {
     for (const s of report.services.filter(s => (!selected || showAllIssues || s.service === selected) && (!s.errorComparable || !s.latencyComparable))) {
       const p = document.createElement('p');
       const reasons = [];
-      if (s.previous.days < 7 || s.current.days < 7) reasons.push('Missing dates. Observed days ' + s.previous.days + '/7 → ' + s.current.days + '/7.');
-      if (s.previous.latencyDays < 7 || s.current.latencyDays < 7) reasons.push('Missing latency. Measured days ' + s.previous.latencyDays + '/7 → ' + s.current.latencyDays + '/7.');
-      if (s.previous.errorRate === null || s.current.errorRate === null) reasons.push('Error-rate comparison unavailable because a window has no requests.');
+      if (s.previous.days < 7 || s.current.days < 7) reasons.push('Days recorded: ' + s.previous.days + ' of 7 last week, ' + s.current.days + ' of 7 this week.');
+      if (s.previous.latencyDays < 7 || s.current.latencyDays < 7) reasons.push('Response times recorded: ' + s.previous.latencyDays + ' of 7 days last week, ' + s.current.latencyDays + ' of 7 this week.');
+      if (s.previous.errorRate === null || s.current.errorRate === null) reasons.push('Cannot compare failures because one week has no requests.');
       p.textContent = s.service + ' · ' + reasons.join(' ');
       element('comparison-issues').append(p);
     }
@@ -139,16 +183,16 @@ async function start() {
       const size = field => group.every(i => i[field] !== null) ? (field === 'cost' ? money(group.reduce((sum, i) => sum + i[field], 0)) : number(group.reduce((sum, i) => sum + i[field], 0))) : 'unavailable';
       const link = document.createElement('a');
       link.setAttribute('href', '#data-issues');
-      link.textContent = group.length + ' ' + (reason === 'unresolved-service' ? 'unresolved' : reason) + ' row(s) excluded (' + size('requests') + ' requests, ' + size('cost') + ') · Full source period';
+      link.textContent = group.length + ' ' + ({ 'unresolved-service': 'unknown-service', duplicate: 'repeated', conflict: 'conflicting', invalid: 'invalid' }[reason] || reason) + ' row' + (group.length === 1 ? '' : 's') + ' left out (' + size('requests') + ' requests, ' + size('cost') + ') · All dates in the file';
       element('exclusions').append(link);
     }
   }
   const countComparison = (comparisons, field, format) => {
-    if (!comparisons.length || comparisons.some(s => !s.current.days || !s.previous.days)) return 'Comparison unavailable';
+    if (!comparisons.length || comparisons.some(s => !s.current.days || !s.previous.days)) return 'Not enough data to compare';
     const daily = comparisons.some(s => s.current.days < 7 || s.previous.days < 7);
     const key = daily ? (field === 'cost' ? 'meanDailyCost' : 'meanDailyRequests') : field;
     const sum = window => comparisons.reduce((total, s) => total + s[window][key], 0);
-    return change(sum('previous'), sum('current'), format) + (daily ? ' per observed day' : ' total');
+    return format(sum('current')) + (daily ? '/day' : ' this week') + ' · ' + change(sum('previous'), sum('current'), format) + (daily ? ' · Per recorded day in both weeks' : '');
   };
   function render() {
     const selected = filter.value;
@@ -163,37 +207,66 @@ async function start() {
     const comparisons = report.services.filter(s => names.includes(s.service));
     const flagged = comparisons.filter(s => s.flagged);
     element('alerts').replaceChildren();
-    text('windows', windows ? dateRange(windows.current.from, windows.current.to) + ' vs ' + dateRange(windows.previous.from, windows.previous.to) : 'No comparison window available.');
+    const allAssessed = names.length > 0 && comparisons.length === names.length && comparisons.every(s => s.errorComparable && s.latencyComparable);
+    element('attention-title').parentElement?.classList.toggle('healthy', !flagged.length && allAssessed);
+    text('attention-title', flagged.length ? flagged.length + (flagged.length === 1 ? ' service needs attention' : ' services need attention') : allAssessed ? (selected ? selected + ' is healthy' : 'All services healthy') : 'No problems found · Some data is missing');
+    text('windows', windows ? dateRange(windows.current.from, windows.current.to) + ' vs ' + dateRange(windows.previous.from, windows.previous.to) : 'Not enough data for a weekly check.');
     for (const s of flagged) {
       const alert = document.createElement('div');
       alert.className = 'alert';
       const heading = document.createElement('h3');
-      heading.textContent = s.service + ' · Investigate deterioration';
+      heading.textContent = s.service + ' is ' + (s.errorUp && s.latencyUp ? 'failing more and running slower' : s.errorUp ? 'failing more requests' : 'running slower');
       const detail = document.createElement('p');
       const reasons = [];
-      if (s.errorUp) reasons.push('Error rate ' + change(s.previous.errorRate, s.current.errorRate, percent));
-      if (s.latencyUp) reasons.push('Mean daily p95 ' + change(s.previous.meanDailyP95, s.current.meanDailyP95, ms));
+      if (s.errorUp) reasons.push(change(s.previous.errorRate, s.current.errorRate, percent) + ' → ' + percent(s.current.errorRate) + ' this week');
+      if (s.latencyUp) reasons.push(change(s.previous.meanDailyP95, s.current.meanDailyP95, ms) + ' → ' + ms(s.current.meanDailyP95) + ' this week');
       detail.textContent = reasons.join(' · ');
       alert.append(heading);
       alert.append(detail);
+      const next = document.createElement('p');
+      next.className = 'next-step';
+      next.textContent = 'Ask the service owner to investigate recent changes and check failed requests.';
+      alert.append(next);
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      const state = document.createElement('span');
+      state.className = 'demo-tags';
+      const updateTags = () => { state.textContent = [...(demoStates.get(s.service) || [])].join(' · '); };
+      updateTags();
+      for (const [label, tag, message] of [
+        ['Escalate to owner', 'Escalated', 'notify the owner of '],
+        ['Create ticket', 'Ticket created', 'create a ticket for '],
+        ['Snooze for today', 'Snoozed for today', 'snooze alerts for '],
+      ]) {
+        actions.append(button(label, () => {
+          const states = demoStates.get(s.service) || new Set();
+          states.add(tag);
+          demoStates.set(s.service, states);
+          updateTags();
+          toast('Demo only: would ' + message + s.service);
+        }));
+      }
+      actions.setAttribute('aria-label', 'Demo actions for ' + s.service);
+      alert.append(actions);
+      alert.append(state);
       element('alerts').append(alert);
     }
     if (!flagged.length) {
       const p = document.createElement('p');
-      p.textContent = comparisons.some(s => s.errorComparable || s.latencyComparable) ? 'No deterioration detected in comparable measurements.' : 'No comparison data available.';
+      p.textContent = allAssessed ? 'No service is failing more or running significantly slower. No action needed.' : 'No service problems found in the available data. Check the missing measurements in Data notes.';
       element('alerts').append(p);
     }
     text('rate', percent(current.errorRate));
     text('failures', change(previous.errorRate, current.errorRate, percent, comparable));
-    text('request-change', 'Requests · ' + countComparison(comparisons, 'requests', number));
+    text('request-change', 'Request volume · ' + countComparison(comparisons, 'requests', number));
     const slowest = comparisons.filter(s => s.current.meanDailyP95 !== null).sort((a, b) => b.current.meanDailyP95 - a.current.meanDailyP95)[0];
-    text('latency-label', selected ? 'Mean daily p95 · Last 7 days' : 'Slowest mean daily p95 · Last 7 days');
+    text('latency-label', selected ? 'Slow responses this week' : 'Slowest service this week');
     text('latency', ms(slowest?.current.meanDailyP95 ?? null));
-    text('latency-note', slowest ? slowest.service + ' · ' + change(slowest.previous.meanDailyP95, slowest.current.meanDailyP95, ms, slowest.latencyComparable) : 'No latency measurements available');
+    text('latency-note', slowest ? slowest.service + ' · ' + change(slowest.previous.meanDailyP95, slowest.current.meanDailyP95, ms, slowest.latencyComparable) : 'No response times available');
     text('cost', money(current.cost));
     text('unit-cost', countComparison(comparisons, 'cost', money));
     const negative = rows.filter(r => r.cost_usd < 0);
-    text('cost-warning', negative.map(r => r.service + ' has ' + money(r.cost_usd) + ' on ' + shortDate(r.date) + (currentRows.includes(r) ? ', included above.' : ', outside this 7-day total.') + ' Possible credit or data error.').join(' '));
+    text('cost-warning', negative.map(r => r.service + ' has ' + money(r.cost_usd) + ' on ' + shortDate(r.date) + (currentRows.includes(r) ? ', included above.' : ', outside this week’s total.') + ' Check whether this is a credit or a mistake.').join(' '));
     const sparkDates = windows ? dates(windows.previous.from, windows.current.to) : [];
     const dailyValue = (date, key) => {
       const day = rows.filter(r => r.date === date);
@@ -213,7 +286,7 @@ async function start() {
       const focus = flagged.find(s => key === 'errorRate' ? s.errorUp : s.latencyUp);
       const before = focus && (key === 'errorRate' ? focus.previous.errorRate : focus.previous.meanDailyP95);
       const after = focus && (key === 'errorRate' ? focus.current.errorRate : focus.current.meanDailyP95);
-      text(heading, focus && before > 0 ? focus.service + ' ' + (key === 'errorRate' ? 'error rate' : 'mean daily p95') + ' rose ' + (after / before).toFixed(1) + 'x vs the previous week' : (selected ? selected + ' · ' : '') + (key === 'errorRate' ? 'Daily error rate over the recorded period' : 'Daily p95 over the recorded period'));
+      text(heading, focus && before > 0 ? focus.service + ': ' + relativeChange(before, after, key === 'errorRate' ? 'errors' : 'speed') : (selected ? selected + ' · ' : '') + (key === 'errorRate' ? 'Requests failing each day' : 'Time for 95% of requests to finish'));
       chart(id, calendar, series, format, windows?.current.from);
     }
     element('services').replaceChildren();
@@ -228,13 +301,13 @@ async function start() {
       label.textContent = name;
       if (missing.length || missingLatency) {
         const note = document.createElement('small');
-        note.textContent = [missing.length ? 'Missing ' + missing.map(shortDate).join(', ') : '', missingLatency ? missingLatency + ' missing latency measurement(s)' : ''].filter(Boolean).join(' · ');
+        note.textContent = [missing.length ? 'Missing ' + missing.map(shortDate).join(', ') : '', missingLatency ? missingLatency + (missingLatency === 1 ? ' day without response times' : ' days without response times') : ''].filter(Boolean).join(' · ');
         label.append(note);
       }
       const badge = document.createElement('span');
       const assessed = s?.errorComparable && s?.latencyComparable;
       badge.className = 'badge ' + (s?.flagged ? 'bad' : assessed ? 'stable' : 'unknown');
-      badge.textContent = s?.flagged ? 'Deteriorating' : assessed ? 'Stable' : 'Incomplete';
+      badge.textContent = s?.flagged ? (s.errorUp ? 'Failing more' : 'Slower') : assessed ? 'Healthy' : 'Missing data';
       const cost = document.createElement('div');
       const c = totals(inWindow(serviceRows, windows?.current)).cost;
       cost.textContent = money(c);
@@ -247,7 +320,7 @@ async function start() {
         warning.className = 'cost-icon';
         warning.textContent = '⚠';
         warning.setAttribute('tabindex', '0');
-        const description = negatives.map(r => money(r.cost_usd) + ' on ' + shortDate(r.date) + '; possible credit or error. ' + (inWindow([r], windows?.current).length ? 'Included in this total.' : 'Outside this 7-day total.')).join(' ');
+        const description = negatives.map(r => money(r.cost_usd) + ' on ' + shortDate(r.date) + '; may be a credit or mistake. ' + (inWindow([r], windows?.current).length ? 'Included in this total.' : 'Outside this week’s total.')).join(' ');
         warning.setAttribute('title', description);
         warning.setAttribute('aria-label', description);
         cost.append(warning);
@@ -264,6 +337,30 @@ async function start() {
         metricCell(s?.current.errorRate ?? null, s?.previous.errorRate ?? null, percent, s?.errorComparable),
         metricCell(s?.current.meanDailyP95 ?? null, s?.previous.meanDailyP95 ?? null, ms, s?.latencyComparable), cost]);
     }
+    const reportFlagged = report.services.filter(s => s.flagged);
+    const steady = report.services.filter(s => !s.flagged && s.errorComparable && s.latencyComparable).length;
+    const missing = services.length - reportFlagged.length - steady;
+    const problems = reportFlagged.map(s => s.service + ': ' + [
+      s.errorUp ? relativeChange(s.previous.errorRate, s.current.errorRate, 'errors') : '',
+      s.latencyUp ? relativeChange(s.previous.meanDailyP95, s.current.meanDailyP95, 'speed') : '',
+    ].filter(Boolean).join(' and '));
+    const notes = [
+      ['duplicate', 'repeated row removed'],
+      ['unresolved-service', 'row with an unknown service left out'],
+      ['conflict', 'conflicting row left out'],
+      ['invalid', 'invalid row left out'],
+      ['negative-cost', 'possible credit to check'],
+      ['missing-latency', 'missing response time'],
+    ].flatMap(([code, label]) => {
+      const count = issueData.issues.filter(i => i.code === code).length;
+      return count ? [count + ' ' + (count > 1 ? label.replace('row ', 'rows ').replace('time', 'times').replace('credit ', 'credits ') : label)] : [];
+    });
+    lastSummary = 'Service health, ' + (usage.meta.to ? shortDate(usage.meta.to) : 'no data') + '. ' +
+      reportFlagged.length + ' service' + (reportFlagged.length === 1 ? '' : 's') + ' need' + (reportFlagged.length === 1 ? 's' : '') + ' attention. ' +
+      problems.join('. ') + (problems.length ? '. ' : '') +
+      steady + (steady === 1 ? ' service healthy. ' : ' services healthy. ') + (missing ? missing + (missing === 1 ? ' service needs' : ' services need') + ' more data. ' : '') +
+      'Next step: ' + (reportFlagged.length ? 'ask service owners to investigate recent changes and failed requests.' : (missing ? 'check missing data.' : 'no action needed.')) +
+      (notes.length ? ' Data notes: ' + notes.join(', ') + '.' : '');
     element('daily-section').hidden = !selected;
     element('daily').replaceChildren();
     if (selected) for (const date of calendar) {
@@ -271,6 +368,25 @@ async function start() {
       tableRow(element('daily'), r ? [shortDate(date), number(r.requests), number(r.errors), ms(r.p95_ms), money(r.cost_usd)] : [shortDate(date), 'Missing record', '—', '—', '—']);
     }
   }
+  element('copy-summary').disabled = false;
+  element('copy-summary').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(lastSummary);
+      toast('Daily summary copied. Ready to paste into Slack or email.');
+    } catch {
+      toast('Could not copy. Select and copy the daily summary below.');
+      text('copy-fallback', lastSummary);
+      element('copy-fallback').hidden = false;
+    }
+  });
+  element('review-page').disabled = false;
+  element('review-page').addEventListener('click', () => {
+    reviewed = true;
+    text('review-state', 'Reviewed this session');
+    text('review-page', 'Reviewed');
+    element('review-page').disabled = reviewed;
+    toast('Demo only: marked this page as reviewed for this session.');
+  });
   filter.disabled = false;
   filter.addEventListener('change', () => { showAllIssues = false; render(); });
   element('show-all-issues').addEventListener('click', () => { showAllIssues = true; renderIssues(filter.value); });
