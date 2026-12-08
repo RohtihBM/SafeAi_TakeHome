@@ -27,9 +27,17 @@ The original dataset is preserved in `data/service-usage.json`. Row references u
 ## Remaining implementation
 
 1. Add the service filter, error rate, latest daily p95, recorded cost, and visible data issues.
-2. Keep a deterioration callout comparing the latest seven dataset days with the preceding seven. Flag clear increases in error rate or daily p95, with documented thresholds. Daily p95 summaries must be labeled accurately because a combined request percentile cannot be reconstructed.
-3. Add focused tests, including a check that search is flagged, and smoke-test the full page.
+2. Display the implemented deterioration comparison as an alert-first callout.
+3. Smoke-test the full page. The deterioration tests include a check that search is flagged.
 
 Drop optional date-range filtering and search first if time runs short. Keep deterioration detection.
 
 One future improvement would be upstream service identifiers and measurement validation, so unresolved names can be reconciled at their source.
+
+## Deterioration rules
+
+`GET /api/summary` returns deterioration comparisons and accepts the same service filter. Windows are anchored to the latest valid dataset date, including when filtering a service. They contain seven calendar days each.
+
+Error rates use total errors divided by total requests. Flag an increase of at least 50% relative and 0.2 percentage points absolute. Latency uses the arithmetic mean of daily p95 values, flagged at increases of at least 50% and 100 ms. This is a summary of daily percentiles. A request-level seven-day p95 cannot be reconstructed.
+
+Both windows require seven observed dates for error comparisons, and seven latency observations for latency comparisons. Missing coverage makes the comparison unavailable. Zero requests makes the error rate unavailable. A zero baseline can trigger on the absolute threshold. Thresholds are initial operational assumptions and should eventually reflect service SLOs.

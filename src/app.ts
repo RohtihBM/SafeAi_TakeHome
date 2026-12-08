@@ -1,4 +1,5 @@
 import express from 'express';
+import { deterioration } from './deterioration.js';
 import { cleanUsage, services } from './cleanUsage.js';
 
 export function createApp(input: readonly unknown[]) {
@@ -20,6 +21,15 @@ export function createApp(input: readonly unknown[]) {
       },
       records,
     });
+  });
+  app.get('/api/summary', (req, res) => {
+    const service = req.query.service;
+    if (service !== undefined && (typeof service !== 'string' || !services.has(service))) {
+      res.status(400).json({ error: 'Choose a known service from /api/services.' });
+      return;
+    }
+    const records = result.records.filter(r => service === undefined || r.service === service);
+    res.json(deterioration(records, result.records.at(-1)?.date));
   });
   // Issues remain global so filtering cannot hide unresolved identities.
   app.get('/api/issues', (_req, res) => res.json({

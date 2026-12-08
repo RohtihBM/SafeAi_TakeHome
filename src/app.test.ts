@@ -27,3 +27,28 @@ test('API serves cleaned usage, filters services, validates filters, and exposes
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+test('summary filtering retains the global anchor and rejects invalid filters', async () => {
+  const rows = Array.from({ length: 14 }, (_, i) => ({
+    date: `2026-10-${String(i + 1).padStart(2, '0')}`, service: 'search',
+    region: 'region', requests: 1000, errors: i < 7 ? 1 : 20, p95_ms: 100, cost_usd: 1,
+  }));
+  const server = createApp([...rows, { ...rows[0], service: 'auth-api' }]).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const base = `http://127.0.0.1:${address.port}/api/summary`;
+  try {
+    const filtered = await (await fetch(base + '?service=auth-api')).json();
+    assert.equal(filtered.windows.current.to, '2026-10-14');
+    assert.equal(filtered.services.length, 1);
+    assert.equal(filtered.services[0].service, 'auth-api');
+    assert.equal(filtered.services[0].errorComparable, false);
+    const search = await (await fetch(base + '?service=search')).json();
+    assert.equal(search.services[0].errorUp, true);
+    assert.equal((await fetch(base + '?service=nonsense')).status, 400);
+    assert.equal((await fetch(base + '?service=search&service=auth-api')).status, 400);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
