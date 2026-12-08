@@ -219,3 +219,49 @@ test('falling failure likelihood stays distinct from rising failed-request count
   assert.match(get('failures').textContent, /50.0% lower chance of a request failing/);
   assert.doesNotMatch(get('failures').textContent, /fewer requests failing/);
 });
+
+test('response charts explain missing dates for auth, media and unresolved gateway rows', async () => {
+  const raw = JSON.parse(await readFile(new URL('../data/service-usage.json', import.meta.url), 'utf8'));
+  const cleaned = cleanUsage(raw);
+  for (const [service, day, reason] of [
+    ['auth-api', 'Oct 15', 'response time not recorded'],
+    ['media-resize', 'Oct 5', 'response time not recorded'],
+    ['web-gateway', 'Oct 19', 'likely matching row unresolved and excluded'],
+  ]) {
+    const get = await render(cleaned.records, service, cleaned);
+    const svg = get('p95-chart').children[0];
+    const bands = svg.children.filter(n => n.attributes.get('class') === 'missing-band');
+    assert.equal(bands.length, 1);
+    assert.match(bands[0].children[0].textContent, new RegExp(day + '.*' + service + '.*' + reason));
+    assert.ok(svg.children.some(n => n.textContent === 'No data'));
+    assert.equal(svg.children.filter(n => n.attributes.get('class') === 'gap-bridge').length, 1);
+    assert.equal(svg.children.filter(n => n.attributes.has('cx')).length, 29);
+    assert.match(get('p95-chart-note').textContent, new RegExp('1 day missing.*' + day + '.*' + reason));
+    assert.equal(get('p95-chart-note').hidden, false);
+    assert.ok(svg.children.some(n => n.attributes.get('class') === 'axis-unit' && n.textContent === 'ms'));
+    for (const date of ['Oct 1', 'Oct 6', 'Oct 11', 'Oct 16', 'Oct 21', 'Oct 26', 'Oct 30']) {
+      assert.ok(svg.children.some(n => n.textContent === date));
+    }
+    assert.equal(get('error-chart-note').hidden, service !== 'web-gateway');
+  }
+});
+
+test('bridges only span interior gaps and never add missing-day points', async () => {
+  const rows: CleanRecord[] = Array.from({ length: 14 }, (_, i) => ({
+    date: `2026-10-${String(i + 1).padStart(2, '0')}`, service: 'search',
+    region: 'region', requests: 100, errors: 1, p95_ms: [0, 5, 6, 13].includes(i) ? null : 100,
+    cost_usd: 10, sourceRow: i + 1,
+  }));
+  const get = await render(rows, 'search');
+  const svg = get('p95-chart').children[0];
+  const bridges = svg.children.filter(n => n.attributes.get('class') === 'gap-bridge');
+  assert.equal(bridges.length, 1);
+  assert.equal(bridges[0].attributes.get('y1'), bridges[0].attributes.get('y2'));
+  assert.equal(svg.children.filter(n => n.attributes.has('cx')).length, 10);
+  const bands = svg.children.filter(n => n.attributes.get('class') === 'missing-band');
+  assert.equal(bands.length, 4);
+  const labels = svg.children.filter(n => n.textContent === 'No data');
+  assert.equal(labels.length, 3);
+  assert.ok(Math.max(...bands.map(b => svg.children.indexOf(b))) < Math.min(...labels.map(l => svg.children.indexOf(l))));
+  assert.equal(get('error-chart-note').hidden, true);
+});

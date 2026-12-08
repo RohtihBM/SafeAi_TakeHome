@@ -74,7 +74,7 @@ function svgNode(tag, attributes = {}, content) {
   if (content !== undefined) node.textContent = content;
   return node;
 }
-// Null values terminate a segment, preserving missing days and latency.
+// Solid lines and points use measured values only. Dashed bridges show the trend across missing days.
 function chart(id, calendar, series, format, shadedFrom, compact = false) {
   const host = element(id);
   host.replaceChildren();
@@ -82,7 +82,7 @@ function chart(id, calendar, series, format, shadedFrom, compact = false) {
   const height = compact ? 55 : 260;
   const left = compact ? 2 : 95;
   const right = compact ? 2 : 130;
-  const top = compact ? 4 : 18;
+  const top = compact ? 14 : 52;
   const bottom = compact ? 4 : 38;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
@@ -91,7 +91,7 @@ function chart(id, calendar, series, format, shadedFrom, compact = false) {
   const min = Math.min(...values, 0) * 1.12;
   const x = i => left + (calendar.length > 1 ? i / (calendar.length - 1) : 0) * plotWidth;
   const y = v => top + plotHeight * (1 - (v - min) / (max - min));
-  const svg = svgNode('svg', { viewBox: '0 0 ' + width + ' ' + height, role: 'img', 'aria-label': host.getAttribute('aria-label') || (compact ? 'Daily values over this week and last week' : 'Daily service trends. Missing data leaves gaps.') });
+  const svg = svgNode('svg', { viewBox: '0 0 ' + width + ' ' + height, role: 'img', 'aria-label': host.getAttribute('aria-label') || (compact ? 'Daily values over this week and last week' : 'Daily service trends. Grey bands mark missing data; dashed lines bridge missing days without measurements.') });
   const start = calendar.findIndex(d => d >= shadedFrom);
   if (start >= 0) svg.append(svgNode('rect', { x: x(start), y: top, width: width - right - x(start), height: plotHeight, fill: '#f1f3f5' }));
   if (!compact) {
@@ -99,16 +99,49 @@ function chart(id, calendar, series, format, shadedFrom, compact = false) {
       svg.append(svgNode('line', { x1: left, x2: width - right, y1: y(value), y2: y(value), stroke: '#e4e8ec' }));
       svg.append(svgNode('text', { x: left - 8, y: y(value) + 4, 'text-anchor': 'end' }, format(value)));
     }
-    for (const index of [...new Set([0, Math.floor((calendar.length - 1) / 2), calendar.length - 1])]) {
+    svg.append(svgNode('text', { x: left - 8, y: 24, 'text-anchor': 'end', class: 'axis-unit' }, format === percent ? '%' : format === ms ? 'ms' : 'USD'));
+    const ticks = calendar.map((_, i) => i).filter(i => i % 5 === 0 || i === calendar.length - 1);
+    for (const index of ticks) {
       if (calendar[index]) svg.append(svgNode('text', { x: x(index), y: height - 10, 'text-anchor': 'middle' }, shortDate(calendar[index])));
     }
   }
+  const missingDays = calendar.flatMap((date, index) => {
+    const missing = series.filter(s => s.values[index] === null);
+    return missing.length ? [{ date, index, reasons: missing.map(s => s.missingReasons?.[index] || s.name + ': measurement not recorded') }] : [];
+  });
+  const step = calendar.length > 1 ? plotWidth / (calendar.length - 1) : plotWidth;
+  const missingLabels = [];
+  for (const missing of missingDays) {
+    const band = svgNode('g', { class: 'missing-band', tabindex: 0, role: 'img', 'aria-label': shortDate(missing.date) + ': ' + missing.reasons.join('; ') });
+    const bandStart = Math.max(left, x(missing.index) - step / 2);
+    const bandEnd = Math.min(width - right, x(missing.index) + step / 2);
+    band.append(svgNode('title', {}, shortDate(missing.date) + ': ' + missing.reasons.join('; ')));
+    band.append(svgNode('rect', { x: bandStart, y: compact ? 0 : 5, width: bandEnd - bandStart, height: top + plotHeight - (compact ? 0 : 5), fill: '#e1e5e9', opacity: 0.65 }));
+    // Adjacent bands share a label so a run of missing days stays legible.
+    const previousMissing = missingDays.some(day => day.index === missing.index - 1);
+    if (!previousMissing) {
+      let runEnd = missing.index;
+      while (missingDays.some(day => day.index === runEnd + 1)) runEnd += 1;
+      missingLabels.push(svgNode('text', { x: (x(missing.index) + x(runEnd)) / 2, y: compact ? 9 : 24, 'text-anchor': 'middle', class: compact ? 'gap-label compact-label' : 'gap-label' }, 'No data'));
+    }
+    svg.append(band);
+  }
+  for (const label of missingLabels) svg.append(label);
   for (const s of series) {
     const color = s.flagged ? '#bd3535' : (compact ? '#526d84' : '#b3bac2');
     let path = '';
     let segment = false;
+    let previousIndex = -1;
     s.values.forEach((value, i) => {
       if (value === null) { segment = false; return; }
+      if (previousIndex >= 0 && i - previousIndex > 1) {
+        svg.append(svgNode('line', {
+          x1: x(previousIndex), y1: y(s.values[previousIndex]), x2: x(i), y2: y(value),
+          stroke: color, 'stroke-width': 1, 'stroke-dasharray': '4 4', class: 'gap-bridge',
+          'aria-label': s.name + ': trend across missing days, not measured values',
+        }));
+      }
+      previousIndex = i;
       path += (segment ? ' L ' : ' M ') + x(i) + ' ' + y(value);
       segment = true;
       svg.append(svgNode('circle', { cx: x(i), cy: y(value), r: compact ? 0 : 1.5, fill: color }));
@@ -120,6 +153,13 @@ function chart(id, calendar, series, format, shadedFrom, compact = false) {
     }
   }
   host.append(svg);
+  if (!compact) {
+    const note = element(id + '-note');
+    note.hidden = missingDays.length === 0;
+    note.textContent = missingDays.length ? missingDays.length + (missingDays.length === 1 ? ' day missing (' : ' days missing (') +
+      missingDays.map(d => shortDate(d.date)).join(', ') + ') · ' +
+      [...new Set(missingDays.flatMap(d => d.reasons))].join('; ') + ' · Dashed lines show the trend, not measurements.' : '';
+  }
 }
 async function get(path) {
   const response = await fetch(path);
@@ -137,6 +177,15 @@ async function start() {
   }
   const calendar = dates(usage.meta.from, usage.meta.to);
   const windows = report.windows;
+  function missingReason(service, date, key) {
+    const row = usage.records.find(r => r.service === service && r.date === date);
+    if (!row) {
+      const missingServices = services.filter(name => !usage.records.some(r => r.service === name && r.date === date));
+      const unresolved = issueData.issues.some(i => i.date === date && i.code === 'unresolved-service');
+      return service + (unresolved && missingServices.length === 1 ? ': record missing; likely matching row unresolved and excluded' : ': no record for this date');
+    }
+    return service + (key === 'p95_ms' ? ': response time not recorded' : ': no requests recorded, so failure percentage is unavailable');
+  }
   const inWindow = (rows, window) => window ? rows.filter(r => r.date >= window.from && r.date <= window.to) : [];
   const complete = (rows, names) => names.length > 0 && names.every(name => new Set(rows.filter(r => r.service === name).map(r => r.date)).size === 7);
   text('period', calendar.length ? dateRange(usage.meta.from, usage.meta.to) + ' · Data as of ' + shortDate(usage.meta.to) : 'No valid usage data available');
@@ -278,6 +327,7 @@ async function start() {
     for (const [id, key, format, heading] of [['error-chart', 'errorRate', percent, 'error-chart-title'], ['p95-chart', 'p95_ms', ms, 'p95-chart-title']]) {
       const series = names.map(name => ({
         name, flagged: flagged.some(s => s.service === name),
+        missingReasons: calendar.map(d => missingReason(name, d, key)),
         values: calendar.map(d => {
           const r = rows.find(r => r.date === d && r.service === name);
           return r ? (key === 'errorRate' ? (r.requests ? r.errors / r.requests : null) : r.p95_ms) : null;

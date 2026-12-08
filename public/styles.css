@@ -90,3 +90,9 @@ button:disabled { cursor: default; color: #68747e; }
 .overview th:first-child, .overview td:first-child { min-width: 160px; position: sticky; left: 0; background: white; z-index: 1; }
 .overview th:first-child { background: #edf1f4; z-index: 2; }
 .overview th:nth-child(2), .overview td:nth-child(2) { min-width: 120px; }
+svg .gap-label { pointer-events: none; font-size: 14px; font-weight: 600; fill: #4d5965; }
+svg .compact-label { font-size: 9px; }
+svg .axis-unit { font-size: 16px; font-weight: 600; }
+.missing-band { cursor: help; }
+.missing-band:focus { outline: 2px solid #4274a7; }
+.chart-note { color: #526171; border-top: 1px solid #e5e9ec; padding-top: 10px; }
