@@ -4,7 +4,7 @@ A local operations dashboard with a service filter, deterioration callouts, thre
 
 ## Run and verify
 
-Use Node.js 22 or later. Run `npm install && npm start` then open http://localhost:3000. The API and page share port 3000. Set `PORT` to an integer from 1 through 65535 to override it. Run `npm test` for tests and `npm run typecheck` for TypeScript checking.
+Use Node.js 22.12 or later. Run `npm install && npm start` then open http://localhost:3000. The API and page share port 3000. Startup builds the React frontend with Vite before starting Express. `npm run build` rebuilds the frontend independently. Set `PORT` to an integer from 1 through 65535 to override it. Run `npm test` for tests and `npm run typecheck` for TypeScript checking.
 
 - `GET /api/services` returns the eight known service names.
 - `GET /api/usage` returns `{ meta: { count, from, to }, records }`. Metadata describes the filtered records, with null dates when empty. Optional `?service=search` filters them. Unknown or repeated service parameters return HTTP 400.
@@ -28,9 +28,14 @@ The original dataset is preserved in `data/service-usage.json`. Row references u
 
 The page opens with deterioration alerts and multipliers. Cards and the worst-first service table use the latest seven dataset days and compare with the preceding seven. All-service error rate is request-weighted across services. The latency card follows the service with the highest current mean daily p95 and compares that same service in both windows. It never combines service percentiles. Cost sums signed daily amounts. Incomplete windows show available values with unavailable comparisons.
 
-Cards include 14-day sparklines. SVG charts show daily error rate and daily p95 for the recorded period, with flagged services in red and the last seven days shaded. Missing dates, zero-request error rates, and null latency break solid lines. Grey bands marked “No data” show missing dates, with date-and-reason tooltips and conditional notes under each chart. Thin dashed bridges connect surrounding measured values without adding points or replacing missing values with zero. Adjacent missing dates share one label and retain separate date tooltips. Axes show dates every five days plus the final date, with percentage and millisecond units. Filtering shows only the selected service. Status badges distinguish deterioration, stable complete comparisons, and incomplete comparisons. Missing-data notes appear in the issues section and affected table rows. If either comparison window lacks dates, cost and request changes use per-observed-day averages in both windows. For all services, these per-service averages are summed. No observed days in either window makes the comparison unavailable. Weekly card totals remain recorded sums. Error-rate and latency comparison rules are unchanged. Negative-cost tooltips state whether the signed amount falls inside the current total.
+Cards include 14-day sparklines. Recharts shows weekly change bars and daily trends for Error, Latency, and Cost. Violet highlights the active service and services needing attention. The last seven days are shaded. Grey “No data” bands include date-and-reason tooltips. Dashed bridges show unmeasured trends, with no replacement zeros. Date ticks fall every five days plus the final date. Axes show percentage, millisecond, or dollar units.
 
-The original source and all issues remain accessible. Service filtering shows matching issues plus unresolved identities; a link reveals other services’ issues. Exclusion links near the totals disclose row counts, request volumes, and signed costs across the full source period. Invalid measurements are labeled unavailable. Negative costs appear beside the cost total and service cost, and unresolved records stay excluded. There is no date range filter or text search.
+The service list stays available for navigation while the filter controls cards, alerts, charts, and issues. Clicking a row or bar filters the page. The command palette supports ⌘K or Ctrl+K, search, arrows, Enter, and Escape. Charts and controls have keyboard alternatives through service rows and the palette. Themes use locally hosted Geist fonts and persist in local storage.
+
+Issue counts and exclusion sizes remain in the bottom data-notes card. Filtering keeps the selected service’s issues plus unknown service identities. A show-all control reveals other issues. Negative costs stay signed and carry a warning next to the cost card. Unknown rows stay excluded.
+
+For partial weeks, cost comparisons use averages per recorded day for both windows. For all services, those per-service averages are summed. Weekly totals remain recorded sums. Error and response-time comparisons require complete windows. There is no date range filter.
+
 
 One future improvement would be upstream service identifiers and measurement validation, so unresolved names can be reconciled at their source.
 
@@ -48,8 +53,14 @@ The opening panel names services that need attention, explains how much worse th
 
 Escalation, ticket creation, snoozing, and page review are clearly labeled demos. They only update this page's memory and a toast, with no requests to external systems. Tags survive service-filter changes and reset on reload. Snoozing adds a demo tag and keeps the underlying problem visible.
 
-Copy daily summary copies a global report regardless of the service filter. It includes the dataset date, affected services, healthy and missing-data counts, a next step, and data notes. If clipboard access fails, the report appears as selectable text. Toasts are announced to screen readers, controls show keyboard focus, and table containers can be focused and scrolled with the keyboard.
+Copy daily summary copies a global report regardless of the service filter. It includes the dataset date, affected services, healthy and missing-data counts, a next step, and data notes. If clipboard access fails, the report appears as selectable text. Toasts are announced to screen readers, controls show keyboard focus, and service rows, metric controls, and command results are keyboard accessible.
 
 ## Change comparison
 
-The all-services view includes a metric switcher for Error rate, Latency (p95), and Cost. It defaults to Error rate, retains the choice across service filters, and sorts changes from largest increase to largest decrease. Radio buttons support Tab and arrow keys. Bars show relative percentage change from last week. Missing comparisons have no bar. Zero-to-positive baselines are listed first as “Up from zero”, without an invented percentage. Cost uses daily averages when either week lacks dates. Credit baselines show dollar changes without a percentage bar and sort after percentage-comparable changes.
+The chart metric defaults to Error and retains its choice across service filters. Native buttons support Tab, arrows, Home, End, and Enter. Bars and service rows sort from largest relative increase to largest decrease. Missing comparisons have no bar. Zero-to-positive baselines have no invented percentage. Nonpositive cost baselines show dollar changes.
+
+## Frontend validation
+
+React, Vite, TypeScript, Tailwind, shadcn-style primitives, cmdk, and Recharts live in `frontend/`. `public/index.html` is generated by Vite. Generated assets are ignored and recreated by `npm start`. The Express API, data cleaner, dataset, and existing tests were kept intact.
+
+The existing DOM-fixture tests still exercise the retained legacy `public/app.js`; they do not exercise the React components. The redesigned UI is checked separately through TypeScript, a production build, browser interaction checks, and six responsive/theme combinations. React component tests would be the next testing improvement.
