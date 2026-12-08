@@ -9,6 +9,7 @@ import type { CleanRecord } from './cleanUsage.js';
 class Element {
   textContent = '';
   value = '';
+  checked = false;
   hidden = false;
   disabled = false;
   className = '';
@@ -46,7 +47,7 @@ async function render(records: CleanRecord[], selected = '', issues: unknown = {
 test('empty page shows unavailable cost and no comparison data', async () => {
   const get = await render([]);
   assert.equal(get('cost').textContent, 'Unavailable');
-  assert.match(get('alerts').children[0].textContent, /No service problems found in the available data/);
+  assert.match(get('alerts').children[0].textContent, /Check missing data/);
   assert.equal(get('services').children[0].children[4].children[0].textContent, 'Unavailable');
 });
 test('zero-cost observations stay zero and zero requests have an accurate explanation', async () => {
@@ -57,7 +58,7 @@ test('zero-cost observations stay zero and zero requests have an accurate explan
   const get = await render(rows);
   assert.equal(get('cost').textContent, '$0.00');
   const messages = get('comparison-issues').children.map(c => c.textContent).join(' ');
-  assert.match(messages, /one week has no requests/);
+  assert.match(messages, /No requests/);
   assert.doesNotMatch(messages, /Missing dates|Missing latency/);
 });
 
@@ -65,9 +66,9 @@ test('weekly search cards, multipliers, chart emphasis and status replace full-p
   const raw = JSON.parse(await readFile(new URL('../data/service-usage.json', import.meta.url), 'utf8'));
   const get = await render(cleanUsage(raw).records, 'search');
   assert.equal(get('rate').textContent, '2.70%');
-  assert.match(get('failures').textContent, /3.2x as likely to fail.*0.84% last week/);
-  assert.match(get('cost-warning').textContent, /outside this week’s total/);
-  assert.match(get('error-chart-title').textContent, /search: 3.2x as likely to fail/);
+  assert.match(get('failures').textContent, /3.2x error rate.*Was 0.84%/);
+  assert.match(get('cost-warning').textContent, /Outside this week/);
+  assert.match(get('error-chart-title').textContent, /search: 3.2x error rate/);
   assert.match(get('period').textContent, /Oct.*2026.*Data as of Oct 30/);
   const svg = get('error-chart').children[0];
   assert.equal(svg.children.filter(n => n.attributes.get('stroke') === '#bd3535').length, 1);
@@ -82,7 +83,7 @@ test('all-service table puts deterioration first and chart paths preserve gatewa
   assert.equal(paths.length, 8);
   assert.ok(paths.some(p => (p.attributes.get('d')!.match(/ M /g) ?? []).length === 2));
   assert.doesNotMatch(get('alerts').children.map(n => n.textContent).join(' '), /Missing dates/);
-  assert.match(get('comparison-issues').children.map(n => n.textContent).join(' '), /web-gateway.*Days recorded/);
+  assert.match(get('comparison-issues').children.map(n => n.textContent).join(' '), /web-gateway.*Days:/);
 });
 
 test('signed weekly cost changes use dollars when a multiplier would mislead', async () => {
@@ -91,7 +92,7 @@ test('signed weekly cost changes use dollars when a multiplier would mislead', a
     region: 'region', requests: 100, errors: 1, p95_ms: 100, cost_usd: i < 7 ? -10 : 10, sourceRow: i + 1,
   }));
   const get = await render(rows, 'search');
-  assert.equal(get('unit-cost').textContent, '$70.00 this week · +$140.00 in cost since last week · -$70.00 last week');
+  assert.equal(get('unit-cost').textContent, '+$140.00 cost · Was -$70.00');
 });
 
 test('partial weeks compare costs and requests by observed-day averages', async () => {
@@ -101,8 +102,8 @@ test('partial weeks compare costs and requests by observed-day averages', async 
   })).filter((_, i) => i !== 0);
   const get = await render(rows, 'web-gateway');
   assert.equal(get('cost').textContent, '$70.00');
-  assert.equal(get('unit-cost').textContent, '$10.00/day · Unchanged from last week · $10.00 last week · Per recorded day in both weeks');
-  assert.equal(get('request-change').textContent, 'Request volume · 100/day · Unchanged from last week · 100 last week · Per recorded day in both weeks');
+  assert.equal(get('unit-cost').textContent, '$10.00/day · No change · Was $10.00 · Per recorded day');
+  assert.equal(get('request-change').textContent, 'Requests · 100/day · No change · Was 100 · Per recorded day');
 });
 
 test('selected issues retain global unresolved rows and allow showing other services', async () => {
@@ -116,7 +117,7 @@ test('selected issues retain global unresolved rows and allow showing other serv
   assert.match(issueText(), /Possible credit/);
   assert.match(issueText(), /Unknown service/);
   assert.doesNotMatch(issueText(), /Response time missing|Repeated row|Dates out of order/);
-  assert.equal(get('show-all-issues').textContent, '4 more in other services, show all');
+  assert.equal(get('show-all-issues').textContent, '4 more · Show all');
   assert.match(get('exclusions').children[0].textContent, /588,035 requests, \$147.03/);
   assert.equal(get('exclusions').children[0].attributes.get('href'), '#data-issues');
   get('show-all-issues').listeners.get('click')!();
@@ -139,7 +140,7 @@ test('demo actions keep tags across filters, make no requests, and support revie
   const alert = get('alerts').children[0];
   const actions = alert.children[3];
   actions.children[1].listeners.get('click')!();
-  assert.equal(get('toast').textContent, 'Demo only: would create a ticket for search');
+  assert.equal(get('toast').textContent, 'Demo only: create a ticket for search');
   assert.match(alert.children[4].textContent, /Ticket created/);
   actions.children[0].listeners.get('click')!();
   assert.match(alert.children[4].textContent, /Escalated/);
@@ -154,12 +155,12 @@ test('demo actions keep tags across filters, make no requests, and support revie
   assert.match(get('alerts').children[0].children[4].textContent, /Ticket created/);
   await get('copy-summary').listeners.get('click')!();
   assert.match(get('clipboard').textContent, /Service health, Oct 30/);
-  assert.match(get('clipboard').textContent, /search: 3.2x as likely to fail.*3.2x slower/);
+  assert.match(get('clipboard').textContent, /search: 3.2x error rate.*3.2x slower/);
   assert.match(get('clipboard').textContent, /6 services healthy. 1 service needs more data/);
   assert.match(get('clipboard').textContent, /1 repeated row removed/);
   get('review-page').listeners.get('click')!();
   assert.equal(get('review-page').disabled, true);
-  assert.equal(get('review-state').textContent, 'Reviewed this session');
+  assert.equal(get('review-state').textContent, 'Reviewed · This session');
   assert.equal(get('fetch-count').value, '4');
 });
 
@@ -171,7 +172,7 @@ test('failure wording compares likelihood rather than counts when traffic change
   }));
   const get = await render(rows, 'search');
   assert.equal(get('rate').textContent, '1.00%');
-  assert.equal(get('failures').textContent, 'Unchanged from last week · 1.00% last week');
+  assert.equal(get('failures').textContent, 'No change · Was 1.00%');
   await get('copy-summary').listeners.get('click')!();
   assert.match(get('clipboard').textContent, /0 services need attention/);
   assert.match(get('clipboard').textContent, /1 service healthy/);
@@ -216,7 +217,7 @@ test('falling failure likelihood stays distinct from rising failed-request count
     p95_ms: 100, cost_usd: 10, sourceRow: i + 1,
   }));
   const get = await render(rows, 'search');
-  assert.match(get('failures').textContent, /50.0% lower chance of a request failing/);
+  assert.match(get('failures').textContent, /−50.0%/);
   assert.doesNotMatch(get('failures').textContent, /fewer requests failing/);
 });
 
@@ -224,9 +225,9 @@ test('response charts explain missing dates for auth, media and unresolved gatew
   const raw = JSON.parse(await readFile(new URL('../data/service-usage.json', import.meta.url), 'utf8'));
   const cleaned = cleanUsage(raw);
   for (const [service, day, reason] of [
-    ['auth-api', 'Oct 15', 'response time not recorded'],
-    ['media-resize', 'Oct 5', 'response time not recorded'],
-    ['web-gateway', 'Oct 19', 'likely matching row unresolved and excluded'],
+    ['auth-api', 'Oct 15', 'response time missing'],
+    ['media-resize', 'Oct 5', 'response time missing'],
+    ['web-gateway', 'Oct 19', 'row missing; likely unresolved match excluded'],
   ]) {
     const get = await render(cleaned.records, service, cleaned);
     const svg = get('p95-chart').children[0];
@@ -264,4 +265,44 @@ test('bridges only span interior gaps and never add missing-day points', async (
   assert.equal(labels.length, 3);
   assert.ok(Math.max(...bands.map(b => svg.children.indexOf(b))) < Math.min(...labels.map(l => svg.children.indexOf(l))));
   assert.equal(get('error-chart-note').hidden, true);
+});
+
+test('metric switcher redraws and reorders bars, retaining the choice across filters', async () => {
+  const raw = JSON.parse(await readFile(new URL('../data/service-usage.json', import.meta.url), 'utf8'));
+  const get = await render(cleanUsage(raw).records);
+  const first = () => get('change-bars').children[0].children[0].textContent;
+  assert.equal(get('bar-title').textContent, 'Error rate change vs last week');
+  assert.equal(first(), 'search');
+  get('metric-latency').checked = true;
+  get('metric-latency').listeners.get('change')!();
+  assert.equal(get('bar-title').textContent, 'Latency change vs last week');
+  assert.equal(first(), 'search');
+  get('metric-cost').checked = true;
+  get('metric-cost').listeners.get('change')!();
+  assert.equal(get('bar-title').textContent, 'Cost change vs last week');
+  assert.equal(first(), 'auth-api');
+  const bars = get('change-bars').children;
+  const gateway = bars.find(row => row.children[0].textContent === 'web-gateway')!;
+  assert.match(gateway.children[2].textContent, /\+5.1% \/day/);
+  get('service').value = 'search';
+  get('service').listeners.get('change')!();
+  assert.equal(get('bar-section').hidden, true);
+  get('service').value = '';
+  get('service').listeners.get('change')!();
+  assert.equal(get('bar-section').hidden, false);
+  assert.equal(get('bar-title').textContent, 'Cost change vs last week');
+  assert.equal(first(), 'auth-api');
+});
+
+test('bar chart handles zero baselines and missing windows without false percentages', async () => {
+  const rows: CleanRecord[] = Array.from({ length: 14 }, (_, i) => ({
+    date: `2026-10-${String(i + 1).padStart(2, '0')}`, service: 'search', region: 'region',
+    requests: 100, errors: i < 7 ? 0 : 1, p95_ms: 100, cost_usd: 0, sourceRow: i + 1,
+  }));
+  const get = await render(rows);
+  assert.equal(get('change-bars').children[0].children[2].textContent, 'Up from zero');
+  assert.equal(get('change-bars').children[0].children[1].children.length, 0);
+  get('metric-cost').checked = true;
+  get('metric-cost').listeners.get('change')!();
+  assert.equal(get('change-bars').children[0].children[2].textContent, '0%');
 });

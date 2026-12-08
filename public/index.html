@@ -11,7 +11,7 @@
   <main>
     <header>
       <div><p class="eyebrow">Daily review</p><h1>Service health</h1><p id="period">Loading usage data…</p></div>
-      <div class="header-controls"><button id="copy-summary" type="button" disabled>Copy daily summary</button><button id="review-page" type="button" disabled>Mark as reviewed</button><span id="review-state">Review is demo only</span><div class="filter"><label for="service">Service</label><select id="service" disabled><option value="">All services</option></select></div></div>
+      <div class="header-controls"><button id="copy-summary" type="button" disabled>Copy summary</button><button id="review-page" type="button" disabled>Mark reviewed</button><span id="review-state">Demo review</span><div class="filter"><label for="service">Service</label><select id="service" disabled><option value="">All services</option></select></div></div>
     </header>
     <p id="copy-fallback" class="copy-fallback" tabindex="0" hidden></p>
     <p id="error" role="alert" hidden></p>
@@ -20,37 +20,48 @@
         <h2 id="attention-title">What needs attention?</h2>
         <p id="windows"></p>
         <div id="alerts" aria-live="polite"></div>
-        <p class="demo-label">Demo actions only · No messages or tickets are sent.</p>
+        <p class="demo-label">Demo actions only</p>
 
       </section>
       <section class="metrics" aria-label="Last seven days metrics">
-        <article><h2>Requests failing this week</h2><strong id="rate"></strong><p id="failures"></p><p id="request-change"></p><div id="rate-spark" class="spark"></div></article>
-        <article><h2 id="latency-label">Slowest service this week</h2><strong id="latency"></strong><p id="latency-note"></p><div id="latency-spark" class="spark"></div></article>
-        <article><h2>Total cost this week</h2><strong id="cost"></strong><p id="unit-cost"></p><div id="cost-spark" class="spark"></div><p id="cost-warning" class="warning"></p></article>
+        <article><h2>Error rate · This week</h2><strong id="rate"></strong><p id="failures"></p><p id="request-change"></p><div id="rate-spark" class="spark"></div></article>
+        <article><h2 id="latency-label">Slowest service · This week</h2><strong id="latency"></strong><p id="latency-note"></p><div id="latency-spark" class="spark"></div></article>
+        <article><h2>Cost · This week</h2><strong id="cost"></strong><p id="unit-cost"></p><div id="cost-spark" class="spark"></div><p id="cost-warning" class="warning"></p></article>
       </section>
       <p id="exclusions" class="exclusions"></p>
+      <section id="bar-section" aria-labelledby="bar-title">
+        <div class="section-heading">
+          <h2 id="bar-title">Error rate change vs last week</h2>
+          <fieldset class="metric-switcher"><legend class="sr-only">Comparison metric</legend>
+            <label><input id="metric-error" type="radio" name="metric" value="error" checked><span>Error rate</span></label>
+            <label><input id="metric-latency" type="radio" name="metric" value="latency"><span>Latency (p95)</span></label>
+            <label><input id="metric-cost" type="radio" name="metric" value="cost"><span>Cost</span></label>
+          </fieldset>
+        </div>
+        <div id="change-bars" aria-live="polite"></div><p id="bar-note"></p>
+      </section>
       <section class="charts" aria-label="Thirty-day trends">
-        <article><h2 id="error-chart-title">Error rate over time</h2><p>Requests failing each day · Red services need attention · Shaded area is this week</p><div id="error-chart"></div><p id="error-chart-note" class="chart-note" hidden></p></article>
-        <article><h2 id="p95-chart-title">Response time over time</h2><p>Time for 95% of requests to finish each day · Gaps mean missing measurements</p><div id="p95-chart"></div><p id="p95-chart-note" class="chart-note" hidden></p></article>
+        <article><h2 id="error-chart-title">Error rate over time</h2><p>Red = needs attention · Shaded = this week</p><div id="error-chart"></div><p id="error-chart-note" class="chart-note" hidden></p></article>
+        <article><h2 id="p95-chart-title">Response time over time</h2><p>Daily p95 · Dashed = unmeasured</p><div id="p95-chart"></div><p id="p95-chart-note" class="chart-note" hidden></p></article>
       </section>
       <section aria-labelledby="overview-title">
-        <div class="section-heading"><h2 id="overview-title">All services at a glance</h2><p>This week · Services needing attention come first</p></div>
-        <div class="table-wrap" tabindex="0" role="region" aria-label="Service health table, scroll sideways for more columns"><table class="overview"><thead><tr><th scope="col">Service</th><th scope="col">Status</th><th scope="col">Requests failing</th><th scope="col">Slow responses</th><th scope="col">Weekly cost</th></tr></thead><tbody id="services"></tbody></table></div>
+        <div class="section-heading"><h2 id="overview-title">Services</h2><p>This week · Worst first</p></div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Service health table, scroll sideways for more columns"><table class="overview"><thead><tr><th scope="col">Service</th><th scope="col">Status</th><th scope="col">Error rate</th><th scope="col">Latency (p95)</th><th scope="col">Weekly cost</th></tr></thead><tbody id="services"></tbody></table></div>
       </section>
       <section id="daily-section" hidden aria-labelledby="daily-title">
-        <div class="section-heading"><h2 id="daily-title">Day by day</h2><p>Missing measurements are shown as unavailable.</p></div>
-        <div class="table-wrap daily" tabindex="0" role="region" aria-label="Daily measurements, scroll for more dates"><table class="daily-table"><thead><tr><th scope="col">Date</th><th scope="col">Requests</th><th scope="col">Failed requests</th><th scope="col">Slow responses (95%)</th><th scope="col">Cost</th></tr></thead><tbody id="daily"></tbody></table></div>
+        <div class="section-heading"><h2 id="daily-title">Day by day</h2></div>
+        <div class="table-wrap daily" tabindex="0" role="region" aria-label="Daily measurements, scroll for more dates"><table class="daily-table"><thead><tr><th scope="col">Date</th><th scope="col">Requests</th><th scope="col">Errors</th><th scope="col">Latency (p95)</th><th scope="col">Cost</th></tr></thead><tbody id="daily"></tbody></table></div>
       </section>
       <section id="data-issues" aria-labelledby="issues-title">
         <div class="section-heading"><h2 id="issues-title">Data notes</h2><p id="issue-count"></p></div>
-        <p>Row numbers refer to the downloaded data. Rows with an unknown service are left out of totals.</p>
+        <p>Unknown services excluded · Original row numbers</p>
         <p><a id="show-all-issues" href="#data-issues" hidden></a></p>
         <div id="comparison-issues"></div>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Data notes table"><table><thead><tr><th scope="col">Row</th><th scope="col">Date / service</th><th scope="col">Problem</th><th scope="col">What we did</th></tr></thead><tbody id="issues"></tbody></table></div>
       </section>
     </div>
     <div id="toast" role="status" aria-live="polite" hidden></div>
-    <footer>Costs in US dollars · “This week” means the latest 7 days in the data. Slow-response times are daily 95% completion times, averaged for weekly comparisons.</footer>
+    <footer>USD · This week = latest 7 days · Weekly latency = average daily p95</footer>
   </main>
 </body>
 </html>

@@ -96,3 +96,23 @@ svg .axis-unit { font-size: 16px; font-weight: 600; }
 .missing-band { cursor: help; }
 .missing-band:focus { outline: 2px solid #4274a7; }
 .chart-note { color: #526171; border-top: 1px solid #e5e9ec; padding-top: 10px; }
+.metric-switcher { display: inline-flex; padding: 3px; gap: 2px; margin: 0 0 14px; border: 1px solid #bcc6cf; border-radius: 6px; background: #e9eef2; }
+.metric-switcher label { position: relative; display: inline-flex; margin: 0; font-weight: 500; cursor: pointer; }
+.metric-switcher input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.metric-switcher span { padding: 9px 12px; border-radius: 4px; font-size: .875rem; white-space: nowrap; }
+.metric-switcher input:checked + span { background: white; color: #203f5b; box-shadow: 0 1px 3px #20304020; font-weight: 600; }
+.metric-switcher input:focus-visible + span { outline: 3px solid #4274a7; outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#change-bars { padding: 12px 18px; background: white; border: 1px solid #dce1e6; border-radius: 6px; }
+.bar-row { display: grid; grid-template-columns: 150px 1fr 130px; align-items: center; gap: 16px; min-height: 40px; font-size: .875rem; }
+.bar-track { height: 22px; position: relative; }
+.bar-track::before { content: ''; position: absolute; left: 50%; top: 0; height: 100%; border-left: 1px solid #a8b4bf; }
+.bar { position: absolute; top: 4px; height: 14px; border-radius: 2px; }
+.bar.worse { background: #c36a65; }
+.bar.better { background: #829b91; }
+.bar-value { text-align: right; font-variant-numeric: tabular-nums; color: #526171; }
+#bar-note { font-size: .875rem; }
+@media (max-width: 720px) {
+  .bar-row { grid-template-columns: 105px 1fr 100px; gap: 8px; }
+  .bar-value { font-size: .8rem; }
+}

@@ -49,3 +49,7 @@ The opening panel names services that need attention, explains how much worse th
 Escalation, ticket creation, snoozing, and page review are clearly labeled demos. They only update this page's memory and a toast, with no requests to external systems. Tags survive service-filter changes and reset on reload. Snoozing adds a demo tag and keeps the underlying problem visible.
 
 Copy daily summary copies a global report regardless of the service filter. It includes the dataset date, affected services, healthy and missing-data counts, a next step, and data notes. If clipboard access fails, the report appears as selectable text. Toasts are announced to screen readers, controls show keyboard focus, and table containers can be focused and scrolled with the keyboard.
+
+## Change comparison
+
+The all-services view includes a metric switcher for Error rate, Latency (p95), and Cost. It defaults to Error rate, retains the choice across service filters, and sorts changes from largest increase to largest decrease. Radio buttons support Tab and arrow keys. Bars show relative percentage change from last week. Missing comparisons have no bar. Zero-to-positive baselines are listed first as “Up from zero”, without an invented percentage. Cost uses daily averages when either week lacks dates. Credit baselines show dollar changes without a percentage bar and sort after percentage-comparable changes.
