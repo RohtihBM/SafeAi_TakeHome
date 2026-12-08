@@ -111,20 +111,48 @@ async function start() {
   const inWindow = (rows, window) => window ? rows.filter(r => r.date >= window.from && r.date <= window.to) : [];
   const complete = (rows, names) => names.length > 0 && names.every(name => new Set(rows.filter(r => r.service === name).map(r => r.date)).size === 7);
   text('period', calendar.length ? dateRange(usage.meta.from, usage.meta.to) + ' · Data as of ' + shortDate(usage.meta.to) : 'No valid usage data available');
-  text('issue-count', issueData.issues.length + ' reported issues · ' + issueData.unresolvedRecords.length + ' unresolved record' + (issueData.unresolvedRecords.length === 1 ? '' : 's'));
-  for (const issue of issueData.issues) tableRow(element('issues'), [issue.sourceRow, (issue.date ? shortDate(issue.date) : 'Invalid date') + ' / ' + issue.service, issue.code, issue.message]);
-  if (!issueData.issues.length) tableRow(element('issues'), ['—', '—', '—', 'No data issues reported.']);
-  for (const s of report.services.filter(s => !s.errorComparable || !s.latencyComparable)) {
-    const p = document.createElement('p');
-    const reasons = [];
-    if (s.previous.days < 7 || s.current.days < 7) reasons.push('Missing dates. Observed days ' + s.previous.days + '/7 → ' + s.current.days + '/7.');
-    if (s.previous.latencyDays < 7 || s.current.latencyDays < 7) reasons.push('Missing latency. Measured days ' + s.previous.latencyDays + '/7 → ' + s.current.latencyDays + '/7.');
-    if (s.previous.errorRate === null || s.current.errorRate === null) reasons.push('Error-rate comparison unavailable because a window has no requests.');
-    p.textContent = s.service + ' · ' + reasons.join(' ');
-    element('comparison-issues').append(p);
+  let showAllIssues = false;
+  const globalIssue = issue => !services.includes(issue.service) || issue.code === 'unresolved-service';
+  function renderIssues(selected) {
+    const visible = issueData.issues.filter(i => !selected || showAllIssues || globalIssue(i) || i.service === selected);
+    text('issue-count', visible.length + ' of ' + issueData.issues.length + ' reported issues');
+    element('issues').replaceChildren();
+    for (const issue of visible) tableRow(element('issues'), [issue.sourceRow, (issue.date ? shortDate(issue.date) : 'Invalid date') + ' / ' + issue.service, issue.code, issue.message]);
+    if (!visible.length) tableRow(element('issues'), ['—', '—', '—', 'No data issues for this selection.']);
+    const hidden = issueData.issues.length - visible.length;
+    element('show-all-issues').hidden = hidden === 0;
+    text('show-all-issues', hidden + ' more in other services, show all');
+    element('comparison-issues').replaceChildren();
+    for (const s of report.services.filter(s => (!selected || showAllIssues || s.service === selected) && (!s.errorComparable || !s.latencyComparable))) {
+      const p = document.createElement('p');
+      const reasons = [];
+      if (s.previous.days < 7 || s.current.days < 7) reasons.push('Missing dates. Observed days ' + s.previous.days + '/7 → ' + s.current.days + '/7.');
+      if (s.previous.latencyDays < 7 || s.current.latencyDays < 7) reasons.push('Missing latency. Measured days ' + s.previous.latencyDays + '/7 → ' + s.current.latencyDays + '/7.');
+      if (s.previous.errorRate === null || s.current.errorRate === null) reasons.push('Error-rate comparison unavailable because a window has no requests.');
+      p.textContent = s.service + ' · ' + reasons.join(' ');
+      element('comparison-issues').append(p);
+    }
+    element('exclusions').replaceChildren();
+    const excluded = (issueData.exclusions ?? []).filter(i => !selected || globalIssue(i) || i.service === selected);
+    for (const reason of [...new Set(excluded.map(i => i.reason))]) {
+      const group = excluded.filter(i => i.reason === reason);
+      const size = field => group.every(i => i[field] !== null) ? (field === 'cost' ? money(group.reduce((sum, i) => sum + i[field], 0)) : number(group.reduce((sum, i) => sum + i[field], 0))) : 'unavailable';
+      const link = document.createElement('a');
+      link.setAttribute('href', '#data-issues');
+      link.textContent = group.length + ' ' + (reason === 'unresolved-service' ? 'unresolved' : reason) + ' row(s) excluded (' + size('requests') + ' requests, ' + size('cost') + ') · Full source period';
+      element('exclusions').append(link);
+    }
   }
+  const countComparison = (comparisons, field, format) => {
+    if (!comparisons.length || comparisons.some(s => !s.current.days || !s.previous.days)) return 'Comparison unavailable';
+    const daily = comparisons.some(s => s.current.days < 7 || s.previous.days < 7);
+    const key = daily ? (field === 'cost' ? 'meanDailyCost' : 'meanDailyRequests') : field;
+    const sum = window => comparisons.reduce((total, s) => total + s[window][key], 0);
+    return change(sum('previous'), sum('current'), format) + (daily ? ' per observed day' : ' total');
+  };
   function render() {
     const selected = filter.value;
+    renderIssues(selected);
     const names = services.filter(s => !selected || s === selected);
     const rows = usage.records.filter(r => names.includes(r.service));
     const currentRows = inWindow(rows, windows?.current);
@@ -157,12 +185,13 @@ async function start() {
     }
     text('rate', percent(current.errorRate));
     text('failures', change(previous.errorRate, current.errorRate, percent, comparable));
+    text('request-change', 'Requests · ' + countComparison(comparisons, 'requests', number));
     const slowest = comparisons.filter(s => s.current.meanDailyP95 !== null).sort((a, b) => b.current.meanDailyP95 - a.current.meanDailyP95)[0];
     text('latency-label', selected ? 'Mean daily p95 · Last 7 days' : 'Slowest mean daily p95 · Last 7 days');
     text('latency', ms(slowest?.current.meanDailyP95 ?? null));
     text('latency-note', slowest ? slowest.service + ' · ' + change(slowest.previous.meanDailyP95, slowest.current.meanDailyP95, ms, slowest.latencyComparable) : 'No latency measurements available');
     text('cost', money(current.cost));
-    text('unit-cost', change(previous.cost, current.cost, money, comparable));
+    text('unit-cost', countComparison(comparisons, 'cost', money));
     const negative = rows.filter(r => r.cost_usd < 0);
     text('cost-warning', negative.map(r => r.service + ' has ' + money(r.cost_usd) + ' on ' + shortDate(r.date) + (currentRows.includes(r) ? ', included above.' : ', outside this 7-day total.') + ' Possible credit or data error.').join(' '));
     const sparkDates = windows ? dates(windows.previous.from, windows.current.to) : [];
@@ -208,10 +237,9 @@ async function start() {
       badge.textContent = s?.flagged ? 'Deteriorating' : assessed ? 'Stable' : 'Incomplete';
       const cost = document.createElement('div');
       const c = totals(inWindow(serviceRows, windows?.current)).cost;
-      const p = totals(inWindow(serviceRows, windows?.previous)).cost;
       cost.textContent = money(c);
       const costChange = document.createElement('small');
-      costChange.textContent = change(p, c, money, (s?.current.days === 7 && s?.previous.days === 7));
+      costChange.textContent = countComparison(s ? [s] : [], 'cost', money);
       cost.append(costChange);
       const negatives = serviceRows.filter(r => r.cost_usd < 0);
       if (negatives.length) {
@@ -244,7 +272,8 @@ async function start() {
     }
   }
   filter.disabled = false;
-  filter.addEventListener('change', render);
+  filter.addEventListener('change', () => { showAllIssues = false; render(); });
+  element('show-all-issues').addEventListener('click', () => { showAllIssues = true; renderIssues(filter.value); });
   render();
   element('dashboard').hidden = false;
 }

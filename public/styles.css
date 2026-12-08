@@ -64,3 +64,7 @@ td small { display: block; font-size: .8rem; color: #637080; margin-top: 4px; }
 .cost-icon { color: #98600d; font-size: 1rem; cursor: help; margin-left: 6px; }
 #comparison-issues { font-size: .875rem; }
 .overview td:nth-child(n+3) { min-width: 185px; }
+.exclusions { font-size: .875rem; margin: -8px 0 28px; }
+.exclusions a { display: block; margin: 6px 0; }
+a { color: #345d86; text-underline-offset: 3px; }
+#request-change { color: #637080; }

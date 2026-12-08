@@ -15,12 +15,13 @@ class Element {
   children: Element[] = [];
   append(child: Element) { this.children.push(child); }
   replaceChildren() { this.children = []; }
-  addEventListener() {}
+  listeners = new Map<string, () => void>();
+  addEventListener(event: string, listener: () => void) { this.listeners.set(event, listener); }
   attributes = new Map<string, string>();
   setAttribute(key: string, value: string) { this.attributes.set(key, value); }
   getAttribute(key: string) { return this.attributes.get(key) ?? null; }
 }
-async function render(records: CleanRecord[], selected = '') {
+async function render(records: CleanRecord[], selected = '', issues: unknown = { issues: [], unresolvedRecords: [], exclusions: [] }) {
   const elements = new Map<string, Element>();
   const get = (id: string) => {
     if (!elements.has(id)) elements.set(id, new Element());
@@ -30,7 +31,7 @@ async function render(records: CleanRecord[], selected = '') {
   const responses: Record<string, unknown> = {
     '/api/usage': { meta: { count: records.length, from: records[0]?.date ?? null, to: records.at(-1)?.date ?? null }, records },
     '/api/summary': deterioration(records),
-    '/api/issues': { issues: [], unresolvedRecords: [] },
+    '/api/issues': issues,
     '/api/services': [...new Set(records.map(r => r.service).concat('search'))],
   };
   vm.runInNewContext(await readFile(new URL('../public/app.js', import.meta.url), 'utf8'), {
@@ -89,5 +90,43 @@ test('signed weekly cost changes use dollars when a multiplier would mislead', a
     region: 'region', requests: 100, errors: 1, p95_ms: 100, cost_usd: i < 7 ? -10 : 10, sourceRow: i + 1,
   }));
   const get = await render(rows, 'search');
-  assert.equal(get('unit-cost').textContent, '-$70.00 → $70.00 (+$140.00 change)');
+  assert.equal(get('unit-cost').textContent, '-$70.00 → $70.00 (+$140.00 change) total');
+});
+
+test('partial weeks compare costs and requests by observed-day averages', async () => {
+  const rows: CleanRecord[] = Array.from({ length: 14 }, (_, i) => ({
+    date: `2026-10-${String(i + 1).padStart(2, '0')}`, service: 'web-gateway',
+    region: 'region', requests: 100, errors: 1, p95_ms: 100, cost_usd: 10, sourceRow: i + 1,
+  })).filter((_, i) => i !== 0);
+  const get = await render(rows, 'web-gateway');
+  assert.equal(get('cost').textContent, '$70.00');
+  assert.equal(get('unit-cost').textContent, '$10.00 → $10.00 (1.0x) per observed day');
+  assert.equal(get('request-change').textContent, 'Requests · 100 → 100 (1.0x) per observed day');
+});
+
+test('selected issues retain global unresolved rows and allow showing other services', async () => {
+  const raw = JSON.parse(await readFile(new URL('../data/service-usage.json', import.meta.url), 'utf8'));
+  const result = cleanUsage(raw);
+  const get = await render(result.records, 'search', {
+    ...result,
+    exclusions: [{ sourceRow: 152, service: 'Payments-API', reason: 'unresolved-service', requests: 588035, cost: 147.03 }],
+  });
+  const issueText = () => get('issues').children.map(row => row.children.map(cell => cell.textContent).join(' ')).join(' ');
+  assert.match(issueText(), /negative-cost/);
+  assert.match(issueText(), /unresolved-service/);
+  assert.doesNotMatch(issueText(), /missing-latency|duplicate|out-of-order/);
+  assert.equal(get('show-all-issues').textContent, '4 more in other services, show all');
+  assert.match(get('exclusions').children[0].textContent, /588,035 requests, \$147.03/);
+  assert.equal(get('exclusions').children[0].attributes.get('href'), '#data-issues');
+  get('show-all-issues').listeners.get('click')!();
+  assert.match(issueText(), /missing-latency/);
+  assert.equal(get('show-all-issues').hidden, true);
+});
+
+test('invalid exclusion request sizes are visibly unavailable', async () => {
+  const get = await render([], '', {
+    issues: [], unresolvedRecords: [],
+    exclusions: [{ sourceRow: 1, service: 'search', reason: 'invalid', requests: null, cost: -2 }],
+  });
+  assert.match(get('exclusions').children[0].textContent, /unavailable requests, -\$2.00/);
 });

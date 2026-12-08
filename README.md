@@ -8,7 +8,7 @@ Use Node.js 22 or later. Run `npm install && npm start` then open http://localho
 
 - `GET /api/services` returns the eight known service names.
 - `GET /api/usage` returns `{ meta: { count, from, to }, records }`. Metadata describes the filtered records, with null dates when empty. Optional `?service=search` filters them. Unknown or repeated service parameters return HTTP 400.
-- `GET /api/issues` returns all issues and unresolved records. Issues stay global so service filtering cannot hide unresolved identities.
+- `GET /api/issues` returns all issues and unresolved records. The API returns all issues and exclusion sizes. The page scopes them to the selected service plus unresolved identities, with a show-all link.
 
 ## Data handling
 
@@ -28,9 +28,9 @@ The original dataset is preserved in `data/service-usage.json`. Row references u
 
 The page opens with deterioration alerts and multipliers. Cards and the worst-first service table use the latest seven dataset days and compare with the preceding seven. All-service error rate is request-weighted across services. The latency card follows the service with the highest current mean daily p95 and compares that same service in both windows. It never combines service percentiles. Cost sums signed daily amounts. Incomplete windows show available values with unavailable comparisons.
 
-Cards include 14-day sparklines. SVG charts show daily error rate and daily p95 for the recorded period, with flagged services in red and the last seven days shaded. Missing dates, zero-request error rates, and null latency break lines. Filtering shows only the selected service. Status badges distinguish deterioration, stable complete comparisons, and incomplete comparisons. Missing-data notes appear in the issues section and affected table rows. Negative-cost tooltips state whether the signed amount falls inside the current total.
+Cards include 14-day sparklines. SVG charts show daily error rate and daily p95 for the recorded period, with flagged services in red and the last seven days shaded. Missing dates, zero-request error rates, and null latency break lines. Filtering shows only the selected service. Status badges distinguish deterioration, stable complete comparisons, and incomplete comparisons. Missing-data notes appear in the issues section and affected table rows. If either comparison window lacks dates, cost and request changes use per-observed-day averages in both windows. For all services, these per-service averages are summed. No observed days in either window makes the comparison unavailable. Weekly card totals remain recorded sums. Error-rate and latency comparison rules are unchanged. Negative-cost tooltips state whether the signed amount falls inside the current total.
 
-The original source and all issues remain accessible. Service filtering does not hide the issues panel. Negative costs appear beside the cost total and service cost, and unresolved records stay excluded. There is no date range filter or text search.
+The original source and all issues remain accessible. Service filtering shows matching issues plus unresolved identities; a link reveals other services’ issues. Exclusion links near the totals disclose row counts, request volumes, and signed costs across the full source period. Invalid measurements are labeled unavailable. Negative costs appear beside the cost total and service cost, and unresolved records stay excluded. There is no date range filter or text search.
 
 One future improvement would be upstream service identifiers and measurement validation, so unresolved names can be reconciled at their source.
 

@@ -52,3 +52,20 @@ test('summary filtering retains the global anchor and rejects invalid filters', 
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+test('exclusion sizes validate requests independently while preserving signed cost', async () => {
+  const row = { date: '2026-10-01', service: 'search', region: 'region', requests: 100, errors: 1, p95_ms: 100, cost_usd: -2 };
+  const input = [0.5, -10, Number.MAX_SAFE_INTEGER + 1].map(requests => ({ ...row, requests }));
+  input.push({ ...row, date: 'invalid', requests: 100 });
+  const server = createApp(input).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  try {
+    const result = await (await fetch(`http://127.0.0.1:${address.port}/api/issues`)).json();
+    assert.deepEqual(result.exclusions.map((r: { requests: number | null }) => r.requests), [null, null, null, 100]);
+    assert.ok(result.exclusions.every((r: { cost: number }) => r.cost === -2));
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});

@@ -36,6 +36,14 @@ export function createApp(input: readonly unknown[]) {
   app.get('/api/issues', (_req, res) => res.json({
     issues: result.issues,
     unresolvedRecords: result.unresolvedRecords,
+    exclusions: result.issues.filter(issue => ['duplicate', 'conflict', 'invalid', 'unresolved-service'].includes(issue.code)).map(issue => {
+      const record = input[issue.sourceRow - 1] as Record<string, unknown> | null;
+      const requests = record?.requests;
+      const cost = record?.cost_usd;
+      const requestSize = typeof requests === 'number' && Number.isSafeInteger(requests) && requests >= 0 ? requests : null;
+      const costSize = typeof cost === 'number' && Number.isFinite(cost) ? cost : null;
+      return { sourceRow: issue.sourceRow, service: issue.service, reason: issue.code, requests: requestSize, cost: costSize };
+    }),
   }));
   app.use(express.static(fileURLToPath(new URL('../public/', import.meta.url))));
   return app;

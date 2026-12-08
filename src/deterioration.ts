@@ -6,9 +6,13 @@ export const thresholds = { errorRelative: 0.5, errorPoints: 0.002, latencyRelat
 function windowStats(records: readonly CleanRecord[]) {
   const requests = records.reduce((sum, r) => sum + r.requests, 0);
   const errors = records.reduce((sum, r) => sum + r.errors, 0);
+  const days = new Set(records.map(r => r.date)).size;
+  const cost = records.reduce((sum, r) => sum + r.cost_usd, 0);
   const latency = records.flatMap(r => r.p95_ms === null ? [] : [r.p95_ms]);
   return {
-    days: new Set(records.map(r => r.date)).size,
+    days, requests, cost,
+    meanDailyRequests: days ? requests / days : null,
+    meanDailyCost: days ? cost / days : null,
     errorRate: requests > 0 ? errors / requests : null,
     meanDailyP95: latency.length ? latency.reduce((sum, n) => sum + n, 0) / latency.length : null,
     latencyDays: latency.length,

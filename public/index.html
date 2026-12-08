@@ -22,10 +22,11 @@
         <details class="rules"><summary>How comparisons work</summary><p>Error rate rises at least 50% and 0.2 percentage points, or mean daily p95 rises at least 50% and 100 ms. Each comparison needs seven observed days in both windows. Latency also needs seven measurements per window. These are initial thresholds, pending service SLOs.</p></details>
       </section>
       <section class="metrics" aria-label="Last seven days metrics">
-        <article><h2>Error rate · Last 7 days</h2><strong id="rate"></strong><p id="failures"></p><div id="rate-spark" class="spark"></div></article>
+        <article><h2>Error rate · Last 7 days</h2><strong id="rate"></strong><p id="failures"></p><p id="request-change"></p><div id="rate-spark" class="spark"></div></article>
         <article><h2 id="latency-label">Slowest mean daily p95 · Last 7 days</h2><strong id="latency"></strong><p id="latency-note"></p><div id="latency-spark" class="spark"></div></article>
         <article><h2>Recorded cost · Last 7 days</h2><strong id="cost"></strong><p id="unit-cost"></p><div id="cost-spark" class="spark"></div><p id="cost-warning" class="warning"></p></article>
       </section>
+      <p id="exclusions" class="exclusions"></p>
       <section class="charts" aria-label="Thirty-day trends">
         <article><h2 id="error-chart-title">Error rate over time</h2><p>Daily error rate · Red indicates a flagged service · Shaded area marks the last 7 days</p><div id="error-chart"></div></article>
         <article><h2 id="p95-chart-title">Response time over time</h2><p>Daily p95 · Red indicates a flagged service · Gaps indicate missing measurements</p><div id="p95-chart"></div></article>
@@ -38,9 +39,10 @@
         <div class="section-heading"><h2 id="daily-title">Daily records</h2><p>Missing days and latency remain visible.</p></div>
         <div class="table-wrap daily"><table class="daily-table"><thead><tr><th scope="col">Date</th><th scope="col">Requests</th><th scope="col">Errors</th><th scope="col">Daily p95</th><th scope="col">Cost</th></tr></thead><tbody id="daily"></tbody></table></div>
       </section>
-      <section aria-labelledby="issues-title">
+      <section id="data-issues" aria-labelledby="issues-title">
         <div class="section-heading"><h2 id="issues-title">Data issues</h2><p id="issue-count"></p></div>
-        <p>Source row numbers refer to the original JSON. Issues stay visible across service filters. Unresolved records are excluded from all calculations.</p>
+        <p>Source row numbers refer to the original JSON. Issues match the selected service and include unresolved identities. Unresolved records are excluded from all calculations.</p>
+        <p><a id="show-all-issues" href="#data-issues" hidden></a></p>
         <div id="comparison-issues"></div>
         <div class="table-wrap"><table><thead><tr><th scope="col">Row</th><th scope="col">Date / service</th><th scope="col">Issue</th><th scope="col">Handling</th></tr></thead><tbody id="issues"></tbody></table></div>
       </section>
