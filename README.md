@@ -26,7 +26,9 @@ The original dataset is preserved in `data/service-usage.json`. Row references u
 
 ## Page and scope
 
-The page opens with deterioration alerts. Error rate and recorded cost cover the full dataset period. The latency card shows the slowest available latest-day p95 across services, or the selected service's latest-day p95. It never combines service percentiles. The overview shows per-service values and missing dates. Select a service to see every calendar date, including missing records and latency.
+The page opens with deterioration alerts and multipliers. Cards and the worst-first service table use the latest seven dataset days and compare with the preceding seven. All-service error rate is request-weighted across services. The latency card follows the service with the highest current mean daily p95 and compares that same service in both windows. It never combines service percentiles. Cost sums signed daily amounts. Incomplete windows show available values with unavailable comparisons.
+
+Cards include 14-day sparklines. SVG charts show daily error rate and daily p95 for the recorded period, with flagged services in red and the last seven days shaded. Missing dates, zero-request error rates, and null latency break lines. Filtering shows only the selected service. Status badges distinguish deterioration, stable complete comparisons, and incomplete comparisons. Missing-data notes appear in the issues section and affected table rows. Negative-cost tooltips state whether the signed amount falls inside the current total.
 
 The original source and all issues remain accessible. Service filtering does not hide the issues panel. Negative costs appear beside the cost total and service cost, and unresolved records stay excluded. There is no date range filter or text search.
 
